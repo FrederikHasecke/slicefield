@@ -706,10 +706,14 @@ def phong_node_group():
     return ng
 
 
+def phong_modifier(obj):
+    return next((m for m in obj.modifiers if m.type == "NODES"
+                 and m.node_group and m.node_group.name == PHONG_GROUP), None)
+
+
 def ensure_phong_modifier(obj):
     """Last modifier in the stack; the shader reads its corner attributes."""
-    mod = next((m for m in obj.modifiers if m.type == "NODES"
-                and m.node_group and m.node_group.name == PHONG_GROUP), None)
+    mod = phong_modifier(obj)
     if mod is None:
         mod = obj.modifiers.new("FDM Phong", "NODES")
         mod.node_group = phong_node_group()
@@ -735,7 +739,62 @@ def freeze(obj, mm_per_unit):
 
 
 def fdm_material(obj):
-    return next((m for m in obj.data.materials if m and m.get("fdm_sf")), None)
+    return next((s.material for s in obj.material_slots
+                 if s.material and s.material.get("fdm_sf")), None)
+
+
+def assign_material(obj, mat):
+    """Show mat on every face through object-linked slots. The mesh keeps its own
+    materials, so linked duplicates (shared mesh) each get their own placement and
+    remove_from() restores the originals. A mesh without materials gets one empty slot,
+    flagged so the last remove_from() takes it away again."""
+    me = obj.data
+    for i, m in enumerate(me.materials):  # 0.2.0 put the FDM material on the mesh itself
+        if m and m.get("fdm_sf"):
+            me.materials[i] = None
+    if not me.materials:
+        me.materials.append(None)
+        me["fdm_sf_slot"] = True
+    for slot in obj.material_slots:
+        slot.link = "OBJECT"
+        slot.material = mat
+
+
+def drop_unused(mat, imgs):
+    """Remove an FDM material and its field images once nothing uses them."""
+    import bpy
+    if mat and mat.users == 0:
+        bpy.data.materials.remove(mat)
+    for img in imgs.values():
+        if img.users == 0:
+            bpy.data.images.remove(img)
+
+
+def remove_from(obj):
+    """Undo apply_to: the object shows the mesh's own materials again and loses the
+    FDM Phong modifier. The material and images go once no other object uses them."""
+    import bpy
+    mat = fdm_material(obj)
+    imgs = field_images(mat)
+    me = obj.data
+    for slot in obj.material_slots:
+        if slot.material and slot.material.get("fdm_sf"):
+            if slot.link == "OBJECT":
+                slot.material = None
+                slot.link = "DATA"
+            else:  # 0.2.0 file: the FDM material sits on the mesh
+                me.materials[slot.slot_index] = None
+    if me.get("fdm_sf_slot") and not any(o.data == me and o != obj and fdm_material(o)
+                                         for o in bpy.data.objects):
+        if list(me.materials) == [None]:
+            me.materials.clear()
+        del me["fdm_sf_slot"]
+    mod = phong_modifier(obj)
+    if mod:
+        obj.modifiers.remove(mod)
+    if "fdm_sf" in obj:
+        del obj["fdm_sf"]
+    drop_unused(mat, imgs)
 
 
 def settings_of(mat):
@@ -779,15 +838,10 @@ def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=
     settings_group(settings.name)  # add any settings missing from older files
     name = f"FDM_SliceField_{obj.name}"
     mat = build_material(name, A, b, lay, imgs["atlas"], imgs["index"], settings, mm_per_unit)
-    obj.data.materials.clear()
-    obj.data.materials.append(mat)
+    assign_material(obj, mat)
     # Drop the previous material and images unless another object still uses them
     # (a Shift+D copy shares its original's material until it is sliced itself).
-    if old and old.users == 0:
-        bpy.data.materials.remove(old)
-    for img in old_imgs.values():
-        if img.users == 0:
-            bpy.data.images.remove(img)
+    drop_unused(old, old_imgs)
     mat.name = name
     for k, img in imgs.items():
         img.name = os.path.basename(paths[k])
