@@ -413,6 +413,8 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit)
     poly facets do not show through."""
     import bpy
     mat = bpy.data.materials.new(name)
+    if mat.node_tree is None:  # Blender < 5.0: node materials are opt-in
+        mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
     g = G(nt)
