@@ -1,0 +1,775 @@
+"""Slice-field FDM material: field generation + material graph.
+
+Per pixel, the shader rebuilds the printed staircase analytically from frozen
+print-Z and the surface normal (risers occupy 1 - n_z^2 of every layer period,
+treads are horizontal). The only mesh-derived data is, for each layer, the
+distance to that layer's slice contour, sampled where treads exist and stored
+in a sparse texture atlas. No UVs, no per-vertex fields, no mesh changes.
+
+Slicing inputs (layer height, field resolution) are baked per object; every
+look parameter lives in a shared "FDM SliceField Settings" node group and is
+live-editable.
+"""
+import hashlib
+import math
+import os
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+try:
+    import shapely
+except ImportError:  # dev checkout: shapely unpacked by `wheels.py vendor` into <repo>/.vendor
+    sys.path.append(os.path.join(HERE, "..", ".vendor"))
+    import shapely
+
+LAYER_H = 0.20  # mm, default; baked per object at slice time
+TEXEL = 0.08  # mm, default; the stored field is smooth, beads are generated analytically
+Z_EPS = 0.02  # mm; keeps CAD heights (multiples of 0.05) off the slicing planes
+BLOCK = 32  # texels per sparse block side
+CLAMP = 3.0  # mm; deeper than this a tread is plain skin (covers 6 perimeters)
+A_MIN = 0.55  # |n_z| below this the tread is < ~0.13 mm wide: analytic is exact enough
+MAX_TEX = 16384
+SETTINGS_GROUP = "FDM SliceField Settings"
+
+# Live look parameters: key -> default. Lengths in mm, angles in degrees.
+SETTINGS = {
+    "color": (0.0, 0.097, 0.931, 1.0),
+    "roughness": 0.34,
+    "subsurface": 0.05,
+    "line_width": 0.44,
+    "perimeters": 2.0,
+    "skin_angle": 45.0,
+    "relief": 1.0,
+    "layer_jitter": 0.25,
+    "road_jitter": 0.30,
+    "diagnostic": 0.0,
+}
+
+FILAMENT_PRESETS = {
+    "PLA": dict(roughness=0.34, subsurface=0.05),
+    "MATTE_PLA": dict(roughness=0.62, subsurface=0.03),
+    "SILK_PLA": dict(roughness=0.16, subsurface=0.02),
+    "PETG": dict(roughness=0.22, subsurface=0.12),
+    "ABS": dict(roughness=0.45, subsurface=0.03),
+}
+
+# Bead cross-sections: (peak-to-valley mm, profile exponent), scaled by "relief".
+# Higher exponent = flatter crown with a sharper crease between beads.
+WALL_BEAD = (0.030, 2.5)
+TOP_BEAD = (0.014, 3.0)
+BED_BEAD = (0.004, 8.0)  # squished onto the bed
+BRIDGE_BEAD = (0.045, 2.0)  # elevated undersides sag into round strands
+SUBSURFACE_MM = 0.6
+
+# Smooth-shaded meshes are treated as the curved surface their shading implies
+# (Phong tessellation), so layer lines and outlines are round, not faceted.
+PHONG = 0.75  # standard Phong tessellation shape factor
+PHONG_TOL = 0.02  # mm; slicing subdivides curved triangles until this close
+PHONG_MAX = 0.25  # mm; larger offsets fade out (smooth shading across a sharp CAD edge)
+PHONG_ATTRS = ("fdm_phong_nn", "fdm_phong_nm", "fdm_phong_c")
+
+
+# ----------------------------------------------------------------------------
+# Field generation (numpy + shapely, no Blender types)
+# ----------------------------------------------------------------------------
+
+
+def slice_segments(V, z):
+    """Triangle/plane intersection segments. V: (n,3,3) print mm. No stitching:
+    nearest-segment distance does not need connected contours."""
+    above = V[:, :, 2] > z
+    cnt = above.sum(1)
+    m = (cnt == 1) | (cnt == 2)
+    T, ab = V[m], above[m]
+    cross, pts = [], []
+    for i in range(3):
+        a, b = T[:, i], T[:, (i + 1) % 3]
+        t = (z - a[:, 2]) / np.where(b[:, 2] == a[:, 2], 1.0, b[:, 2] - a[:, 2])
+        cross.append(ab[:, i] != ab[:, (i + 1) % 3])
+        pts.append(a[:, :2] + t[:, None] * (b[:, :2] - a[:, :2]))
+    cross, pts = np.stack(cross, 1), np.stack(pts, 1)
+    pick = np.argsort(~cross, axis=1, kind="stable")[:, :2]
+    return np.take_along_axis(pts, pick[:, :, None], 1)  # (k,2,2)
+
+
+def mark_blocks(V, nl, x0, y0, nbx, nby, h, texel):
+    """Boolean (nl,nby,nbx): blocks that can hold tread pixels of each layer."""
+    n = np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0])
+    nz = n[:, 2] / np.maximum(np.linalg.norm(n, axis=1), 1e-30)
+    V = V[np.abs(nz) >= A_MIN]
+    zmin, zmax = V[:, :, 2].min(1), V[:, :, 2].max(1)
+    bs, pad = BLOCK * texel, 2 * texel
+    marks = np.zeros((nl, nby, nbx), bool)
+    for j in range(nl):
+        # Tread pixels of layer j sit at mesh z in [(j-.5)h, (j+1.5)h) - eps; widen by h/2.
+        lo, hi = (j - 1.0) * h - Z_EPS, (j + 2.0) * h - Z_EPS
+        sel = (zmax >= lo) & (zmin <= hi)
+        if not sel.any():
+            continue
+        T = V[sel]
+        inb = (T[:, :, 2] >= lo) & (T[:, :, 2] <= hi)
+        cx = [np.where(inb, T[:, :, 0], np.nan)]
+        cy = [np.where(inb, T[:, :, 1], np.nan)]
+        for zp in (lo, hi):
+            for i in range(3):
+                a, b = T[:, i], T[:, (i + 1) % 3]
+                dz = b[:, 2] - a[:, 2]
+                t = (zp - a[:, 2]) / np.where(dz == 0, 1.0, dz)
+                ok = (dz != 0) & (t >= 0) & (t <= 1)
+                cx.append(np.where(ok, a[:, 0] + t * (b[:, 0] - a[:, 0]), np.nan)[:, None])
+                cy.append(np.where(ok, a[:, 1] + t * (b[:, 1] - a[:, 1]), np.nan)[:, None])
+        cx, cy = np.concatenate(cx, 1), np.concatenate(cy, 1)
+        bx0 = np.floor((np.nanmin(cx, 1) - pad - x0) / bs).astype(int).clip(0, nbx - 1)
+        bx1 = np.floor((np.nanmax(cx, 1) + pad - x0) / bs).astype(int).clip(0, nbx - 1)
+        by0 = np.floor((np.nanmin(cy, 1) - pad - y0) / bs).astype(int).clip(0, nby - 1)
+        by1 = np.floor((np.nanmax(cy, 1) + pad - y0) / bs).astype(int).clip(0, nby - 1)
+        diff = np.zeros((nby + 1, nbx + 1), np.int32)
+        np.add.at(diff, (by0, bx0), 1)
+        np.add.at(diff, (by0, bx1 + 1), -1)
+        np.add.at(diff, (by1 + 1, bx0), -1)
+        np.add.at(diff, (by1 + 1, bx1 + 1), 1)
+        marks[j] = diff.cumsum(0).cumsum(1)[:nby, :nbx] > 0
+    return marks
+
+
+def build_fields(P, tri, h=LAYER_H, texel=TEXEL, progress=None):
+    """P: (v,3) print-mm vertices, tri: (t,3). Returns layout dict + atlas/index arrays
+    (bottom-up rows, i.e. row 0 is v=0 in Blender)."""
+    V = P[tri]
+    lo, hi = P.min(0), P.max(0)
+    bs = BLOCK * texel
+    x0, y0 = lo[0] - bs / 2, lo[1] - bs / 2
+    nbx = int(math.ceil((hi[0] - x0) / bs)) + 1
+    nby = int(math.ceil((hi[1] - y0) / bs)) + 1
+    nl = int(math.ceil((hi[2] + Z_EPS) / h)) + 1
+
+    marks = mark_blocks(V, nl, x0, y0, nbx, nby, h, texel)
+    slots = np.argwhere(marks)  # (s, [j, by, bx]) sorted by layer
+    ns = max(len(slots), 1)
+    side = BLOCK + 2
+    sx_n = min(ns, MAX_TEX // side)
+    sy_n = int(math.ceil(ns / sx_n))
+    if sy_n * side > MAX_TEX:
+        raise RuntimeError(f"atlas too large ({ns} blocks); use a coarser field resolution")
+    atlas = np.full((sy_n * side, sx_n * side), CLAMP, np.float32)
+
+    i = np.arange(-1, BLOCK + 1) + 0.5
+    layers = np.unique(slots[:, 0])
+    for li, j in enumerate(layers):
+        ids = np.nonzero(slots[:, 0] == j)[0]
+        segs = slice_segments(V, (j + 0.5) * h - Z_EPS)
+        bx, by = slots[ids, 2], slots[ids, 1]
+        px = x0 + (bx[:, None, None] * BLOCK + i[None, None, :]) * texel
+        py = y0 + (by[:, None, None] * BLOCK + i[None, :, None]) * texel
+        px, py = np.broadcast_to(px, (len(ids), side, side)), np.broadcast_to(py, (len(ids), side, side))
+        d = np.full(px.size, CLAMP, np.float32)
+        if len(segs):
+            tree = shapely.STRtree(shapely.linestrings(segs))
+            (qi, _), dist = tree.query_nearest(
+                shapely.points(px.ravel(), py.ravel()), max_distance=CLAMP,
+                return_distance=True, all_matches=False)
+            d[qi] = dist
+        d = d.reshape(len(ids), side, side)
+        for k, s in enumerate(ids):
+            r, c = divmod(int(s), sx_n)
+            atlas[r * side:(r + 1) * side, c * side:(c + 1) * side] = d[k]
+        if progress:
+            progress((li + 1) / len(layers))
+
+    lx = int(math.ceil(nl / max(1, MAX_TEX // nby)))
+    index = np.full((int(math.ceil(nl / lx)) * nby, lx * nbx), -1.0, np.float32)
+    for s, (j, by, bx) in enumerate(slots):
+        index[(j // lx) * nby + by, (j % lx) * nbx + bx] = s
+    lay = dict(h=h, texel=texel, x0=x0, y0=y0, nbx=nbx, nby=nby, nl=nl, lx=lx, sx=sx_n,
+               iw=index.shape[1], ih=index.shape[0], aw=atlas.shape[1], ah=atlas.shape[0],
+               blocks=len(slots))
+    return lay, atlas, index
+
+
+def lookup(lay, atlas, index, j, x, y):
+    """numpy mirror of the shader lookup (same math as the node graph): manual
+    bilinear from 4 nearest taps (no GPU mipmaps across block seams), plus the
+    gradient of that bilinear patch. Returns d, dd/dx, dd/dy (per texel)."""
+    t = lay["texel"]
+    gx, gy = (x - lay["x0"]) / t, (y - lay["y0"]) / t
+    bx = np.clip(np.floor(gx / BLOCK), 0, lay["nbx"] - 1)
+    by = np.clip(np.floor(gy / BLOCK), 0, lay["nby"] - 1)
+    col = np.mod(j, lay["lx"]) * lay["nbx"] + bx
+    row = np.floor(j / lay["lx"]) * lay["nby"] + by
+    s = index[row.astype(int), col.astype(int)]
+    sy = np.floor((s + 0.5) / lay["sx"])
+    sx = s - sy * lay["sx"]
+    u = sx * (BLOCK + 2) + 1 + gx - bx * BLOCK  # image texel coords, centers at +0.5
+    v = sy * (BLOCK + 2) + 1 + gy - by * BLOCK
+    u0, v0 = np.floor(u - 0.5).astype(int), np.floor(v - 0.5).astype(int)
+    fu, fv = u - 0.5 - u0, v - 0.5 - v0
+    a = atlas
+    d00, d10, d01, d11 = a[v0, u0], a[v0, u0 + 1], a[v0 + 1, u0], a[v0 + 1, u0 + 1]
+    d = (1 - fv) * ((1 - fu) * d00 + fu * d10) + fv * ((1 - fu) * d01 + fu * d11)
+    du = (1 - fv) * (d10 - d00) + fv * (d11 - d01)
+    dv = (1 - fu) * (d01 - d00) + fu * (d11 - d10)
+    miss = s < 0
+    return np.where(miss, np.nan, d), np.where(miss, np.nan, du), np.where(miss, np.nan, dv)
+
+
+def self_check():
+    """Plate with a hole: atlas lookup must match exact contour distance."""
+    import itertools
+
+    def box(x0, y0, x1, y1, z0, z1, flip=False):
+        c = np.array(list(itertools.product([x0, x1], [y0, y1], [z0, z1])), float)
+        f = [(0, 2, 3), (0, 3, 1), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4),
+             (2, 6, 7), (2, 7, 3), (0, 4, 6), (0, 6, 2), (1, 3, 7), (1, 7, 5)]
+        f = np.array(f)[:, ::-1] if flip else np.array(f)
+        return c, f
+    # Phong: corners stay put, a coarse sphere triangle bulges back toward the sphere.
+    V = np.array([[[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]])
+    w, t = bary_grid(4)
+    pts = phong_points(V, V, w)[0]
+    assert np.allclose(pts[[0, 4, 14]], V[0]) and len(t) == 16, "phong corners moved"
+    flat, ph = np.linalg.norm(w @ V[0], axis=1), np.linalg.norm(pts, axis=1)
+    assert np.all(np.abs(ph - 1) <= np.abs(flat - 1) + 1e-9) and ph.min() > 0.85, "phong not round"
+
+    c1, f1 = box(-10, -8, 10, 8, 0, 1.2)
+    c2, f2 = box(-2, -2, 2, 2, 0, 1.2, flip=True)
+    P, tri = np.vstack([c1, c2]), np.vstack([f1, f2 + 8])
+    rng = np.random.default_rng(101)
+    for h, top_layer in ((0.20, 5), (0.12, 9)):
+        lay, atlas, index = build_fields(P, tri, h=h)
+        x, y = rng.uniform(-9.9, 9.9, 4000), rng.uniform(-7.9, 7.9, 4000)
+        keep = (np.abs(x) > 2.05) | (np.abs(y) > 2.05)
+        x, y = x[keep], y[keep]
+        d, du, dv = lookup(lay, atlas, index, np.full(x.shape, top_layer), x, y)
+        exact = np.minimum.reduce([10 - np.abs(x), 8 - np.abs(y),
+                                   np.where(np.abs(y) <= 2, np.abs(x) - 2, np.inf),
+                                   np.where(np.abs(x) <= 2, np.abs(y) - 2, np.inf),
+                                   np.hypot(np.abs(x) - 2, np.abs(y) - 2)])
+        exact = np.minimum(exact, CLAMP)
+        ok = ~np.isnan(d)
+        err = np.abs(d[ok] - exact[ok])
+        near = exact[ok] < CLAMP - TEXEL  # clamp knee is allowed to blur
+        assert ok.mean() > 0.99, f"top layer blocks missing: {ok.mean():.3f}"
+        assert err[near].max() < 0.25 * TEXEL, f"atlas error {err[near].max():.4f} mm"
+        # Gradient must point inward (away from the contour), i.e. along +d. Near
+        # the outer edge x=+10 that is -x; it drives the perimeter bead normals.
+        edge = ok & (x > 9.0) & (np.abs(y) < 6.0)
+        gdir = np.arctan2(dv[edge], du[edge])
+        assert np.all(np.abs(np.abs(gdir) - math.pi) < 0.05), "contour gradient direction wrong"
+        # Layer convention: flat top -> its tread layer, bed -> 0, stable under noise.
+        z = 1.2 + rng.normal(0, 1e-4, 1000)
+        assert np.all(np.floor((z + Z_EPS) / h - 0.5) == top_layer)
+        assert np.all(np.floor((0 + Z_EPS) / h + 0.5) == 0)
+        print(f"SELF-CHECK OK h={h}: blocks={lay['blocks']} max_err={err[near].max():.4f} mm")
+
+
+# ----------------------------------------------------------------------------
+# Blender side
+# ----------------------------------------------------------------------------
+
+
+class S:
+    """Node socket with arithmetic, so the shading model reads like the math."""
+
+    def __init__(self, g, sock, depth):
+        self.g, self.sock, self.d = g, sock, depth
+
+    def __add__(s, o): return s.g.m("ADD", s, o)
+    def __radd__(s, o): return s.g.m("ADD", o, s)
+    def __sub__(s, o): return s.g.m("SUBTRACT", s, o)
+    def __rsub__(s, o): return s.g.m("SUBTRACT", o, s)
+    def __mul__(s, o): return s.g.m("MULTIPLY", s, o)
+    def __rmul__(s, o): return s.g.m("MULTIPLY", o, s)
+    def __truediv__(s, o): return s.g.m("DIVIDE", s, o)
+    def __rtruediv__(s, o): return s.g.m("DIVIDE", o, s)
+    def __neg__(s): return s.g.m("MULTIPLY", s, -1.0)
+    def __lt__(s, o): return s.g.m("LESS_THAN", s, o)
+    def __gt__(s, o): return s.g.m("GREATER_THAN", s, o)
+
+
+class G:
+    def __init__(self, nt):
+        self.nt, self.rows = nt, {}
+
+    def node(self, kind, depth, **props):
+        n = self.nt.nodes.new(kind)
+        for k, v in props.items():
+            setattr(n, k, v)
+        r = self.rows.get(depth, 0)
+        self.rows[depth] = r + 1
+        n.location = (depth * 190, -r * 36)
+        n.hide = True
+        return n
+
+    def feed(self, sock, v):
+        if isinstance(v, S):
+            self.nt.links.new(v.sock, sock)
+            return v.d
+        sock.default_value = v
+        return 0
+
+    def m(self, op, a, b=0.0, c=None):
+        d = max(x.d for x in (a, b, c) if isinstance(x, S)) + 1
+        n = self.node("ShaderNodeMath", d, operation=op)
+        for i, v in enumerate((a, b, c)):
+            if v is not None:
+                self.feed(n.inputs[i], v)
+        return S(self, n.outputs[0], d)
+
+    def vec(self, x, y, z=0.0):
+        d = max([v.d for v in (x, y, z) if isinstance(v, S)] + [0]) + 1
+        n = self.node("ShaderNodeCombineXYZ", d)
+        for i, v in enumerate((x, y, z)):
+            self.feed(n.inputs[i], v)
+        return S(self, n.outputs[0], d)
+
+    def vm(self, op, a, b=None, out=0):
+        d = max(x.d for x in (a, b) if isinstance(x, S)) + 1
+        n = self.node("ShaderNodeVectorMath", d, operation=op)
+        self.feed(n.inputs[0], a)
+        if b is not None:
+            self.feed(n.inputs["Scale" if op == "SCALE" else 1], b)
+        return S(self, n.outputs[out], d)
+
+    def dot(self, a, b): return self.vm("DOT_PRODUCT", a, b, out=1)
+    def floor(self, a): return self.m("FLOOR", a)
+    def fract(self, a): return self.m("FRACT", a)
+    def abs(self, a): return self.m("ABSOLUTE", a)
+    def sqrt(self, a): return self.m("SQRT", a)
+    def pow(self, a, b): return self.m("POWER", a, b)
+    def mod(self, a, b): return self.m("FLOORED_MODULO", a, b)
+    def mn(self, a, b): return self.m("MINIMUM", a, b)
+    def mx(self, a, b): return self.m("MAXIMUM", a, b)
+    def sin(self, a): return self.m("SINE", a)
+    def cos(self, a): return self.m("COSINE", a)
+
+    def sel(self, f, a, b):
+        """f in {0,1}: a if f==0 else b."""
+        d = max(x.d for x in (f, a, b) if isinstance(x, S)) + 1
+        n = self.node("ShaderNodeMix", d, data_type="FLOAT", clamp_factor=True)
+        self.feed(n.inputs["Factor"], f)
+        self.feed(n.inputs[2], a)
+        self.feed(n.inputs[3], b)
+        return S(self, n.outputs[0], d)
+
+    def tex(self, img, u, v, interp):
+        uv = self.vec(u, v)
+        n = self.node("ShaderNodeTexImage", uv.d + 1, image=img, interpolation=interp,
+                      extension="EXTEND")
+        self.feed(n.inputs["Vector"], uv)
+        sep = self.node("ShaderNodeSeparateColor", uv.d + 2)
+        self.nt.links.new(n.outputs["Color"], sep.inputs[0])
+        return S(self, sep.outputs[0], uv.d + 2)
+
+    def white(self, *xyz):
+        v = self.vec(*xyz)
+        n = self.node("ShaderNodeTexWhiteNoise", v.d + 1, noise_dimensions="3D")
+        self.feed(n.inputs["Vector"], v)
+        return S(self, n.outputs["Value"], v.d + 1)
+
+
+def settings_group(name=SETTINGS_GROUP):
+    """Shared look parameters: one Value/RGB node per setting, exposed as group
+    outputs. Editing a node here updates every material that uses the group.
+    Missing settings are added, so older files pick up new parameters."""
+    import bpy
+    ng = bpy.data.node_groups.get(name)
+    if ng is None:
+        ng = bpy.data.node_groups.new(name, "ShaderNodeTree")
+        ng["fdm_sf_settings"] = True
+    out = next((n for n in ng.nodes if n.bl_idname == "NodeGroupOutput"), None)
+    if out is None:
+        out = ng.nodes.new("NodeGroupOutput")
+        out.location = (400, 0)
+    have = {it.name for it in ng.interface.items_tree if it.item_type == "SOCKET"}
+    for i, (key, default) in enumerate(SETTINGS.items()):
+        if key in have:
+            continue
+        color = isinstance(default, tuple)
+        ng.interface.new_socket(key, in_out="OUTPUT",
+                                socket_type="NodeSocketColor" if color else "NodeSocketFloat")
+        n = ng.nodes.new("ShaderNodeRGB" if color else "ShaderNodeValue")
+        n.name = n.label = key
+        n.location = (0, -i * 90)
+        n.outputs[0].default_value = default
+        ng.links.new(n.outputs[0], out.inputs[key])
+    return ng
+
+
+def setting_socket(ng, key):
+    """The editable socket that holds a setting's value."""
+    return ng.nodes[key].outputs[0]
+
+
+def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit):
+    """A, b: object-space -> print-mm affine frozen at slice time.
+
+    The printed surface normal is built analytically instead of with a Bump
+    node: risers face horizontally along the smooth shading normal and treads
+    face straight up/down, each tilted by its bead cross-section. Nothing is
+    differentiated over the triangles, so smooth shading is respected and low
+    poly facets do not show through."""
+    import bpy
+    mat = bpy.data.materials.new(name)
+    nt = mat.node_tree
+    nt.nodes.clear()
+    g = G(nt)
+    tc = g.node("ShaderNodeTexCoord", 0)
+    gs = g.node("ShaderNodeGroup", 0, node_tree=settings, label="Settings (shared)")
+    gs.hide = False
+    P = {k: S(g, gs.outputs[k], 0) for k in SETTINGS}
+    Po, No = S(g, tc.outputs["Object"], 0), S(g, tc.outputs["Normal"], 0)
+    # Phong: p + PHONG * (c - M p), M = interpolated n n^T, c = interpolated (v.n) n.
+    # Attributes come from the "FDM Phong" modifier; without it they read 0: plain p.
+    att = [S(g, g.node("ShaderNodeAttribute", 0, attribute_name=n).outputs["Vector"], 0)
+           for n in PHONG_ATTRS]
+    ax = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+    nn, nm, pc = ([g.dot(v, e) for e in ax] for v in att)
+    pp = [g.dot(Po, e) for e in ax]
+    M = [[nn[0], nm[0], nm[1]], [nm[0], nn[1], nm[2]], [nm[1], nm[2], nn[2]]]
+    off = g.vec(*(PHONG * (pc[i] - (M[i][0] * pp[0] + M[i][1] * pp[1] + M[i][2] * pp[2]))
+                  for i in range(3)))
+    off_mm = g.vm("LENGTH", g.vec(*(g.dot(off, tuple(A[i])) for i in range(3))), out=1)
+    fade = g.mn(g.mx(2.0 - off_mm / PHONG_MAX, 0.0), 1.0)
+    Ps = g.vm("ADD", Po, g.vm("SCALE", off, fade))
+    Ninv = np.linalg.inv(A).T
+    x, y, z = (g.dot(Ps, tuple(A[i])) + float(b[i]) for i in range(3))
+    Np = g.vm("NORMALIZE", g.vec(*(g.dot(No, tuple(Ninv[i])) for i in range(3))))
+    nz = g.dot(Np, (0.0, 0.0, 1.0))
+    Hd = g.vm("NORMALIZE", g.vec(g.dot(Np, (1.0, 0.0, 0.0)), g.dot(Np, (0.0, 1.0, 0.0))))
+    hx, hy = g.dot(Hd, (1.0, 0.0, 0.0)), g.dot(Hd, (0.0, 1.0, 0.0))
+    h, texel = lay["h"], lay["texel"]
+
+    # --- staircase: riser fraction r = 1 - nz^2, mirrored for down-facing ------
+    a = g.abs(nz)
+    s = (nz > -1e-6) * 2.0 - 1.0
+    r = g.mx(1.0 - a * a, 1e-4)
+    q = (z + Z_EPS) / h
+    psi = g.fract(s * q)
+    is_riser = g.abs(psi - 0.5) < r * 0.5
+    u = (psi - 0.5) / r + 0.5  # 0..1 across the riser bead
+    tau = g.mn(g.fract(psi - 0.5 - r * 0.5) / g.mx(1.0 - r, 1e-4), 1.0)
+    j_riser = g.floor(q)
+    j_tread = g.floor(q - s * 0.5)
+
+    # --- tread contour distance + direction: sparse atlas, analytic on slopes --
+    gx, gy = (x - lay["x0"]) / texel, (y - lay["y0"]) / texel
+    bx = g.mn(g.mx(g.floor(gx / BLOCK), 0.0), lay["nbx"] - 1.0)
+    by = g.mn(g.mx(g.floor(gy / BLOCK), 0.0), lay["nby"] - 1.0)
+    jc = g.mn(g.mx(j_tread, 0.0), lay["nl"] - 1.0)
+    col = g.mod(jc, lay["lx"]) * lay["nbx"] + bx
+    row = g.floor(jc / lay["lx"]) * lay["nby"] + by
+    slot = g.tex(index_img, (col + 0.5) / lay["iw"], (row + 0.5) / lay["ih"], "Closest")
+    sy = g.floor((slot + 0.5) / lay["sx"])
+    sx = slot - sy * lay["sx"]
+    U = sx * (BLOCK + 2) + 1 + gx - bx * BLOCK - 0.5
+    V = sy * (BLOCK + 2) + 1 + gy - by * BLOCK - 0.5
+    u0, v0 = g.floor(U), g.floor(V)
+    fu, fv = U - u0, V - v0
+    tap = {(i, k): g.tex(atlas_img, (u0 + (i + 0.5)) / lay["aw"], (v0 + (k + 0.5)) / lay["ah"],
+                         "Closest") for i in (0, 1) for k in (0, 1)}
+    d00, d10, d01, d11 = tap[0, 0], tap[1, 0], tap[0, 1], tap[1, 1]
+    d_atlas = (1.0 - fv) * ((1.0 - fu) * d00 + fu * d10) + fv * ((1.0 - fu) * d01 + fu * d11)
+    grad = g.vm("NORMALIZE", g.vec((1.0 - fv) * (d10 - d00) + fv * (d11 - d01),
+                                   (1.0 - fu) * (d01 - d00) + fu * (d11 - d10)))
+    hit = slot > -0.5
+    tread_w = h * a / g.sqrt(r)
+    d = g.sel(hit, tau * tread_w, d_atlas)
+    # direction of increasing d (inward); on slopes that is up/into the slope
+    gdx = g.sel(hit, -hx, g.dot(grad, (1.0, 0.0, 0.0)))
+    gdy = g.sel(hit, -hy, g.dot(grad, (0.0, 1.0, 0.0)))
+
+    # --- tread roads: perimeter iso-bands, then rectilinear skin --------------
+    spacing = P["line_width"] - h * (1 - math.pi / 4)  # PrusaSlicer bead pitch
+    perim = d < g.m("ROUND", P["perimeters"]) * spacing
+    odd = g.mod(j_tread, 2.0)
+    theta = P["skin_angle"] * (math.pi / 180) + odd * (math.pi / 2)
+    sin_t, cos_t = g.sin(theta), g.cos(theta)
+    c = (y * cos_t - x * sin_t) / spacing
+    k = g.sel(perim, g.floor(c), g.floor(d / spacing) + 1000.0)
+    v = g.sel(perim, g.fract(c), g.fract(d / spacing))
+    road_x = g.sel(perim, -sin_t, gdx)  # across-road direction
+    road_y = g.sel(perim, cos_t, gdy)
+    bed = (s < 0.0) * (j_tread < 0.5)
+    bridge = (s < 0.0) * (j_tread > 0.5)
+    depth = g.sel(bed, g.sel(bridge, TOP_BEAD[0], BRIDGE_BEAD[0]), BED_BEAD[0])
+    expo = g.sel(bed, g.sel(bridge, TOP_BEAD[1], BRIDGE_BEAD[1]), BED_BEAD[1])
+    road_var = 1.0 + (g.white(j_tread, k, 3.0) - 0.5) * (2.0 * P["road_jitter"])
+
+    def bead_slope(w, e):
+        """d/dv of the bead height 1 - |2v-1|^e, negated (w = 2v - 1)."""
+        return g.m("SIGN", w) * g.pow(g.abs(w), e - 1.0) * (2.0 * e)
+
+    wv, wu = 2.0 * v - 1.0, 2.0 * u - 1.0
+    t_tread = P["relief"] * depth * road_var / spacing * bead_slope(wv, expo)
+
+    # --- wall bead per riser: tilts up at its top, down at its bottom --------
+    layer_var = 1.0 + (g.white(j_riser, 7.0, 0.0) - 0.5) * (2.0 * P["layer_jitter"])
+    t_riser = s * (P["relief"] * WALL_BEAD[0] / h) * layer_var * bead_slope(wu, WALL_BEAD[1])
+
+    n_print = g.vec(g.sel(is_riser, t_tread * road_x, hx),
+                    g.sel(is_riser, t_tread * road_y, hy),
+                    g.sel(is_riser, s, t_riser))
+    # print frame -> object (normals transform by A^T) -> world
+    n_obj = g.vec(*(g.dot(n_print, tuple(A[:, i])) for i in range(3)))
+    D = n_obj.d + 1
+    xf = g.node("ShaderNodeVectorTransform", D, vector_type="NORMAL",
+                convert_from="OBJECT", convert_to="WORLD")
+    g.feed(xf.inputs[0], n_obj)
+    bsdf = g.node("ShaderNodeBsdfPrincipled", D + 1)
+    nt.links.new(xf.outputs[0], bsdf.inputs["Normal"])
+    valley = g.sel(is_riser, g.abs(wv), g.abs(wu))
+    g.feed(bsdf.inputs["Base Color"], P["color"])
+    g.feed(bsdf.inputs["Roughness"], P["roughness"] + 0.12 * g.pow(valley, 4.0))
+    g.feed(bsdf.inputs["Subsurface Weight"], P["subsurface"])
+    bsdf.inputs["Subsurface Scale"].default_value = SUBSURFACE_MM / mm_per_unit
+    bsdf.inputs["Subsurface Radius"].default_value = (1.0, 1.0, 1.0)
+
+    # Diagnostic: red = riser, green = perimeter tread, blue = atlas hit.
+    em = g.node("ShaderNodeEmission", D + 1)
+    g.feed(em.inputs["Color"], g.vec(is_riser, g.sel(is_riser, perim, 0.0), hit))
+    mix = g.node("ShaderNodeMixShader", D + 2)
+    g.feed(mix.inputs["Fac"], P["diagnostic"])
+    nt.links.new(bsdf.outputs[0], mix.inputs[1])
+    nt.links.new(em.outputs[0], mix.inputs[2])
+    out = g.node("ShaderNodeOutputMaterial", D + 3)
+    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    return mat
+
+
+def mesh_arrays(obj):
+    import bpy
+    deps = bpy.context.evaluated_depsgraph_get()
+    ev = obj.evaluated_get(deps)
+    me = ev.to_mesh()
+    me.calc_loop_triangles()
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    tri = np.empty(len(me.loop_triangles) * 3, np.int64)
+    me.loop_triangles.foreach_get("vertices", tri)
+    tl = np.empty(len(me.loop_triangles) * 3, np.int64)
+    me.loop_triangles.foreach_get("loops", tl)
+    cn = np.empty(len(me.loops) * 3)
+    me.corner_normals.foreach_get("vector", cn)
+    ev.to_mesh_clear()
+    return co.reshape(-1, 3), tri.reshape(-1, 3), tl.reshape(-1, 3), cn.reshape(-1, 3)
+
+
+def geometry_hash(co, tri):
+    return hashlib.blake2b(co.astype(np.float32).tobytes() + tri.tobytes(),
+                           digest_size=8).hexdigest()
+
+
+def write_exr(path, arr, half):
+    import OpenImageIO as oiio
+    a = np.ascontiguousarray(np.flipud(arr).astype(np.float32)[:, :, None])
+    spec = oiio.ImageSpec(a.shape[1], a.shape[0], 1, oiio.HALF if half else oiio.FLOAT)
+    spec.attribute("compression", "zip")
+    out = oiio.ImageOutput.create(path)
+    out.open(path, spec)
+    out.write_image(a)
+    out.close()
+
+
+def load_data_image(path):
+    """Load, or reload in place when re-slicing, a non-colour data image."""
+    import bpy
+    img = next((i for i in bpy.data.images
+                if i.filepath and bpy.path.abspath(i.filepath) == path), None)
+    if img:
+        img.reload()
+    else:
+        img = bpy.data.images.load(path, check_existing=False)
+    img.colorspace_settings.name = "Non-Color"
+    return img
+
+
+def scene_mm_per_unit():
+    """mm per Blender unit from the scene unit scale (default scene: 1 unit = 1 m)."""
+    import bpy
+    return bpy.context.scene.unit_settings.scale_length * 1000.0
+
+
+def phong_points(V, Nc, w, A=np.eye(3)):
+    """Phong-tessellated points (same math as the shader). V, Nc: (t,3,3) corner
+    positions / unit normals, w: (k,3) barycentrics, A: object -> mm. -> (t,k,3)."""
+    p = np.einsum("kc,tcd->tkd", w, V)
+    proj = np.einsum("tkcd,tcd->tkc", p[:, :, None, :] - V[:, None], Nc)
+    off = -PHONG * np.einsum("kc,tkc,tcd->tkd", w, proj, Nc)
+    fade = np.clip(2.0 - np.linalg.norm(off @ A.T, axis=2, keepdims=True) / PHONG_MAX, 0, 1)
+    return p + fade * off
+
+
+def bary_grid(n):
+    """Barycentric points and sub-triangles of an n x n triangle subdivision."""
+    ij = [(i, j) for j in range(n + 1) for i in range(n + 1 - j)]
+    at = {p: k for k, p in enumerate(ij)}
+    w = np.array([(1 - (i + j) / n, i / n, j / n) for i, j in ij])
+    t = [(at[i, j], at[i + 1, j], at[i, j + 1]) for i, j in ij if i + j < n]
+    t += [(at[i + 1, j], at[i + 1, j + 1], at[i, j + 1]) for i, j in ij if i + j < n - 1]
+    return w, np.array(t)
+
+
+def phong_soup(V, Nc, A):
+    """Subdivide curved triangles (object space) until the Phong surface is
+    within PHONG_TOL mm. Returns a triangle soup (points, tris), object space."""
+    cen = phong_points(V, Nc, np.full((1, 3), 1 / 3), A)[:, 0] - V.mean(1)
+    n = np.clip(np.ceil(np.sqrt(np.linalg.norm(cen @ A.T, axis=1) / PHONG_TOL)), 1, 8).astype(int)
+    pts, tris, base = [], [], 0
+    for k in np.unique(n):
+        sel = n == k
+        w, t = bary_grid(int(k))
+        p = phong_points(V[sel], Nc[sel], w, A)
+        pts.append(p.reshape(-1, 3))
+        tris.append((t[None] + (base + len(w) * np.arange(sel.sum()))[:, None, None]).reshape(-1, 3))
+        base += p.shape[0] * p.shape[1]
+    return np.concatenate(pts), np.concatenate(tris)
+
+
+PHONG_GROUP = "FDM Phong Attributes"
+
+
+def phong_node_group():
+    """Geometry Nodes group storing per-corner n n^T and (p.n) n on the final
+    (evaluated) mesh, so it works after Bevel, Subsurf, Weighted Normal, ..."""
+    import bpy
+    ng = bpy.data.node_groups.get(PHONG_GROUP)
+    if ng:
+        return ng
+    ng = bpy.data.node_groups.new(PHONG_GROUP, "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    N, L = ng.nodes, ng.links
+    nrm, pos = N.new("GeometryNodeInputNormal"), N.new("GeometryNodeInputPosition")
+    sep, comb = N.new("ShaderNodeSeparateXYZ"), N.new("ShaderNodeCombineXYZ")
+    L.new(nrm.outputs[0], sep.inputs[0])
+    for i, (u, v) in enumerate(((0, 1), (0, 2), (1, 2))):
+        m = N.new("ShaderNodeMath")
+        m.operation = "MULTIPLY"
+        L.new(sep.outputs[u], m.inputs[0])
+        L.new(sep.outputs[v], m.inputs[1])
+        L.new(m.outputs[0], comb.inputs[i])
+    nn = N.new("ShaderNodeVectorMath")
+    nn.operation = "MULTIPLY"
+    L.new(nrm.outputs[0], nn.inputs[0])
+    L.new(nrm.outputs[0], nn.inputs[1])
+    dot, c = N.new("ShaderNodeVectorMath"), N.new("ShaderNodeVectorMath")
+    dot.operation, c.operation = "DOT_PRODUCT", "SCALE"
+    L.new(pos.outputs[0], dot.inputs[0])
+    L.new(nrm.outputs[0], dot.inputs[1])
+    L.new(nrm.outputs[0], c.inputs[0])
+    L.new(dot.outputs["Value"], c.inputs["Scale"])
+    geo = N.new("NodeGroupInput").outputs[0]
+    for name, src in zip(PHONG_ATTRS, (nn.outputs[0], comb.outputs[0], c.outputs[0])):
+        st = N.new("GeometryNodeStoreNamedAttribute")
+        st.data_type, st.domain = "FLOAT_VECTOR", "CORNER"
+        st.inputs["Name"].default_value = name
+        L.new(geo, st.inputs["Geometry"])
+        L.new(src, st.inputs["Value"])
+        geo = st.outputs[0]
+    L.new(geo, N.new("NodeGroupOutput").inputs[0])
+    return ng
+
+
+def ensure_phong_modifier(obj):
+    """Last modifier in the stack; the shader reads its corner attributes."""
+    mod = next((m for m in obj.modifiers if m.type == "NODES"
+                and m.node_group and m.node_group.name == PHONG_GROUP), None)
+    if mod is None:
+        mod = obj.modifiers.new("FDM Phong", "NODES")
+        mod.node_group = phong_node_group()
+    mod.use_pin_to_last = True  # pinned, then moved past other pinned ones (Smooth by Angle)
+    obj.modifiers.move(list(obj.modifiers).index(mod), len(obj.modifiers) - 1)
+    mod.show_viewport = mod.show_render = True
+
+
+def freeze(obj, mm_per_unit):
+    """Object-space -> print-mm affine from the current world placement
+    (each part independently centred in XY, min Z on the bed), plus the
+    Phong-smoothed triangle soup to slice in print mm."""
+    ensure_phong_modifier(obj)
+    co, tri, tl, cn = mesh_arrays(obj)
+    M = np.array(obj.matrix_world)
+    A = mm_per_unit * M[:3, :3]
+    W = co @ A.T + mm_per_unit * M[:3, 3]
+    lo, hi = W.min(0), W.max(0)
+    b = mm_per_unit * M[:3, 3] - np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
+    ghash = geometry_hash(co, tri)
+    co, tri = phong_soup(co[tri], cn[tl], A)
+    return A, b, co @ A.T + b, tri, ghash
+
+
+def fdm_material(obj):
+    return next((m for m in obj.data.materials if m and m.get("fdm_sf")), None)
+
+
+def settings_of(mat):
+    gn = next((n for n in mat.node_tree.nodes
+               if n.bl_idname == "ShaderNodeGroup" and n.node_tree
+               and n.node_tree.get("fdm_sf_settings")), None) if mat else None
+    return gn.node_tree if gn else None
+
+
+def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=None,
+             mm_per_unit=None):
+    """Slice obj and give it a slice-field material. mm_per_unit defaults to the
+    scene unit scale; pass 1.0 for millimetre data (unscaled STL). out_dir defaults to
+    <blend dir>/slicefield_fields (Blender's temp dir if unsaved); '//' paths are
+    blend-relative. Keeps the object's current settings group when re-slicing."""
+    import bpy
+    out_dir = bpy.path.abspath(out_dir or ("//slicefield_fields" if bpy.data.filepath
+                                           else os.path.join(bpy.app.tempdir, "slicefield_fields")))
+    os.makedirs(out_dir, exist_ok=True)
+    h, texel = round(float(h), 4), round(float(texel), 4)  # UI floats are float32
+    mm_per_unit = float(mm_per_unit or scene_mm_per_unit())
+    t0 = time.time()
+    A, b, P, tri, ghash = freeze(obj, mm_per_unit)
+    lay, atlas, index = build_fields(P, tri, h, texel, progress)
+    tag = bpy.path.clean_name(obj.name)
+    ap, ip = os.path.join(out_dir, f"{tag}_atlas.exr"), os.path.join(out_dir, f"{tag}_index.exr")
+    write_exr(ap, atlas, half=True)
+    write_exr(ip, index, half=False)
+    old = fdm_material(obj)
+    settings = settings or settings_of(old) or settings_group()
+    settings_group(settings.name)  # add any settings missing from older files
+    mat = build_material(f"FDM_SliceField_{obj.name}", A, b, lay, load_data_image(ap),
+                         load_data_image(ip), settings, mm_per_unit)
+    obj.data.materials.clear()
+    obj.data.materials.append(mat)
+    if old and old.users == 0:
+        bpy.data.materials.remove(old)
+    info = dict(h=h, texel=texel, mm_per_unit=mm_per_unit, blocks=lay["blocks"], hash=ghash,
+                seconds=round(time.time() - t0, 2), tris=len(tri),
+                atlas_mb=round(atlas.size * 2 / 1e6, 1))
+    mat["fdm_sf"] = True
+    obj["fdm_sf"] = info
+    print(f"SLICEFIELD {obj.name}: {info}")
+    return info
+
+
+def is_stale(obj):
+    """True if the evaluated mesh no longer matches what was sliced."""
+    info = obj.get("fdm_sf")
+    if not info:
+        return False
+    co, tri = mesh_arrays(obj)[:2]
+    return geometry_hash(co, tri) != info["hash"]
+
+
+def main(argv):
+    import bpy
+    if "--check" in argv:
+        self_check()
+        return
+    out_dir = argv[argv.index("--out") + 1] if "--out" in argv else None
+    h = float(argv[argv.index("--layer") + 1]) if "--layer" in argv else LAYER_H
+    names = (argv[argv.index("--objects") + 1].split(",") if "--objects" in argv
+             else [o.name for o in bpy.context.selected_objects if o.type == "MESH"])
+    for n in names:
+        apply_to(bpy.data.objects[n], out_dir, h=h, mm_per_unit=1.0 if "--mm" in argv else None)
+    if "--diagnostic" in argv:
+        setting_socket(settings_group(), "diagnostic").default_value = 1.0
+    if "--save" in argv:
+        bpy.ops.wm.save_as_mainfile(filepath=argv[argv.index("--save") + 1], copy=True)
