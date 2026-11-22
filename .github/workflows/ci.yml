@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Blender ${{ matrix.blender }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - blender: "4.2"   # oldest supported (blender_version_min), Python 3.11
+            python: "3.11"
+          - blender: "5.2"   # current LTS, Python 3.13
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve latest ${{ matrix.blender }} patch release
+        id: blender
+        run: |
+          series=${{ matrix.blender }}
+          file=$(curl -sSf "https://download.blender.org/release/Blender${series}/" \
+            | grep -oE "blender-${series//./\\.}\.[0-9]+-linux-x64\.tar\.xz" | sort -uV | tail -1)
+          test -n "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "url=https://download.blender.org/release/Blender${series}/$file" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: ${{ steps.blender.outputs.file }}
+
+      - name: Download Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/blender
+          curl -sSfL "${{ steps.blender.outputs.url }}" | tar xJ -C ~/blender --strip-components=1
+
+      - name: System libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 \
+            libgl1 libegl1 libsm6
+          echo "$HOME/blender" >> "$GITHUB_PATH"
+
+      - name: Fetch and vendor shapely
+        run: |
+          python wheels.py download
+          git diff --exit-code fdm_slicefield/blender_manifest.toml  # manifest wheel list is current
+          python wheels.py vendor --python ${{ matrix.python }}
+
+      - name: Validate manifest
+        run: blender --command extension validate fdm_slicefield
+
+      - name: Field self-check
+        run: blender -b --factory-startup --python-exit-code 1 --python slicefield.py -- --check
+
+      - name: Add-on test
+        run: blender -b --factory-startup --python-exit-code 1 --python test_addon.py
+
+  build:
+    name: Build extension zips
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # create the release on tags
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download Blender 5.2
+        run: |
+          file=$(curl -sSf https://download.blender.org/release/Blender5.2/ \
+            | grep -oE 'blender-5\.2\.[0-9]+-linux-x64\.tar\.xz' | sort -uV | tail -1)
+          mkdir -p ~/blender
+          curl -sSfL "https://download.blender.org/release/Blender5.2/$file" \
+            | tar xJ -C ~/blender --strip-components=1
+          sudo apt-get update -q
+          sudo apt-get install -yq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 \
+            libgl1 libegl1 libsm6
+          echo "$HOME/blender" >> "$GITHUB_PATH"
+
+      - name: Check tag matches manifest version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -nE 's/^version = "(.*)"/\1/p' fdm_slicefield/blender_manifest.toml)
+          test "v$version" = "$GITHUB_REF_NAME" || {
+            echo "tag $GITHUB_REF_NAME does not match manifest version $version"; exit 1; }
+
+      - name: Build
+        run: |
+          python wheels.py download
+          mkdir -p dist
+          blender -b --command extension build --source-dir fdm_slicefield --output-dir dist \
+            --split-platforms
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fdm_slicefield-zips
+          path: dist/*.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # release notes = this version's CHANGELOG section
+          awk -v v="[${GITHUB_REF_NAME#v}]" '/^## \[/ { p = index($0, v) } p' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "no CHANGELOG.md section for $GITHUB_REF_NAME"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" dist/*.zip --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md
