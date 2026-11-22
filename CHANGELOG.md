@@ -18,11 +18,13 @@ section below as the GitHub release notes.
 ### Changed
 - Slicing no longer deletes the mesh's materials. The FDM material is linked to the
   object in every slot; the mesh keeps its own materials (multi-material meshes keep their
-  slots and face assignments).
+  slots and face assignments). Per-object material overrides are saved on the first slice
+  and restored by *Remove*.
 
 ### Fixed
 - Linked duplicates (Alt+D, shared mesh) shared one FDM material, so all of them showed
-  the fields of whichever was sliced last. Each object now gets its own.
+  the fields of whichever was sliced last. Each object now gets its own. In 0.2.0 files,
+  slicing again or removing one duplicate leaves the others' material in place.
 - Slicing failed on Blender 4.2–4.5 (new materials have no node tree there).
 - Two .blend files in the same folder with objects of the same name overwrote each
   other's field EXRs. External fields are now named `<blend>_<object>_atlas.exr` and use

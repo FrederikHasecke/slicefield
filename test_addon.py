@@ -20,6 +20,8 @@ sph = bpy.context.object.data                                 # two user materia
 red, blue = bpy.data.materials.new("Red"), bpy.data.materials.new("Blue")
 sph.materials.append(red); sph.materials.append(blue)
 for p in list(sph.polygons)[::2]: p.material_index = 1
+sslot = bpy.context.object.material_slots[1]                 # per-object override, restored by Remove
+sslot.link, sslot.material = "OBJECT", bpy.data.materials.new("Green")
 link = bpy.data.objects.new("PlateLink", bpy.data.objects["Plate"].data)  # linked duplicate
 link.location, link.rotation_euler.z = (0, 40, 0.6), 0.5
 sc.collection.objects.link(link)
@@ -81,12 +83,13 @@ after = {k: sum(i.pixels[:]) for k, i in core.field_images(core.fdm_material(o1)
 assert before == after and all(before.values()), (before, after)
 # Remove restores the mesh's own materials; shared FDM data goes with the last user
 o3 = bpy.data.objects["PlateLink"]
-red, blue = bpy.data.materials["Red"], bpy.data.materials["Blue"]  # file was reloaded
+red, blue, green = (bpy.data.materials[n] for n in ("Red", "Blue", "Green"))  # file was reloaded
 for o in bpy.data.objects: o.select_set(o.name in ("Sphere", "PlateLink"))
 gone = [core.fdm_material(o2).name, core.fdm_material(o3).name]
 gone_imgs = [i.name for i in core.field_images(core.fdm_material(o3)).values()]
 assert bpy.ops.fdm_sf.remove() == {"FINISHED"}
-assert [s.material for s in o2.material_slots] == [red, blue]
+assert [(s.link, s.material) for s in o2.material_slots] == [("DATA", red), ("OBJECT", green)]
+assert not any(k in o2 for k in ("fdm_sf_links", "fdm_sf_mats"))
 assert all(core.phong_modifier(o) is None and "fdm_sf" not in o for o in (o2, o3))
 assert not any(n in bpy.data.materials for n in gone), gone
 assert not any(n in bpy.data.images for n in gone_imgs), gone_imgs
@@ -102,5 +105,27 @@ assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 o2.location.x += 0.01; bpy.context.view_layer.update(); A._check_dirty(); assert o2.name not in A.STALE
 o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()
 assert o2.name in A.STALE, "geometry edit not detected"
+# 0.2.0 files: the FDM material sat on a mesh shared by linked duplicates. Migrating or
+# removing one duplicate must not change what the others show.
+bpy.ops.mesh.primitive_cube_add(size=10, location=(0, -40, 5))
+la = bpy.context.object; la.name = "LegA"
+lb = bpy.data.objects.new("LegB", la.data); lb.location.x = 20; bpy.context.scene.collection.objects.link(lb)
+core.apply_to(la, h=0.2, mm_per_unit=1.0)
+legacy = core.fdm_material(la)                                # fake the 0.2.0 layout
+la.material_slots[0].material = None; la.material_slots[0].link = "DATA"
+la.data.materials[0] = legacy
+for o in (la, lb):
+    o["fdm_sf"] = dict(la["fdm_sf"])
+    for k in ("fdm_sf_links", "fdm_sf_mats"):
+        if k in o: del o[k]
+assert core.fdm_material(lb) is legacy
+core.apply_to(lb, h=0.2, mm_per_unit=1.0)                     # migrate via LegB
+assert core.fdm_material(la) is legacy and la.material_slots[0].link == "OBJECT"
+assert core.fdm_material(lb) not in (None, legacy) and la.data.materials[0] is None
+core.remove_from(la)
+assert core.fdm_material(la) is None and core.fdm_material(lb)
+la.material_slots[0].link = "DATA"; la.data.materials[0] = core.fdm_material(lb)  # legacy again
+core.remove_from(la)                                          # remove's legacy branch
+assert core.fdm_material(lb) and lb.material_slots[0].link == "OBJECT"
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()
