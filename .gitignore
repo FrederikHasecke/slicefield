@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+
+# build output: publish the zips as release assets instead
+/dist/
+
+# bundled wheels: fetched by `python3 wheels.py download`
+/fdm_slicefield/wheels/*.whl
+
+# dev-checkout shapely (`python3 wheels.py vendor`)
+/.vendor/
+
+# script / add-on output
+/out/
+slicefield_fields/
+*.blend1
+
+# leftovers from the original experiment folder
+/fields/
+/renders/
