@@ -157,5 +157,13 @@ assert core.fdm_material(la) is None and core.fdm_material(lb)
 la.material_slots[0].link = "DATA"; la.data.materials[0] = core.fdm_material(lb)  # legacy again
 core.remove_from(la)                                          # remove's legacy branch
 assert core.fdm_material(lb) and lb.material_slots[0].link == "OBJECT"
+# a material put into the added slot after slicing survives Remove
+bpy.ops.mesh.primitive_cube_add(size=10, location=(0, -80, 5))
+solo = bpy.context.object; solo.name = "Solo"
+core.apply_to(solo, h=0.2, mm_per_unit=1.0)
+paint = bpy.data.materials.new("Paint")
+solo.material_slots[0].material = paint                       # object-linked, replaces FDM
+core.remove_from(solo)
+assert [(s.link, s.material) for s in solo.material_slots] == [("OBJECT", paint)]
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()
