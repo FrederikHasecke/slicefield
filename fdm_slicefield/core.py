@@ -817,9 +817,12 @@ def remove_from(obj):
         else:
             slot.material = None
             slot.link = "DATA"
-    if me.get("fdm_sf_slot") and not any(o.data == me and o != obj and fdm_material(o)
-                                         for o in bpy.data.objects):
-        if list(me.materials) == [None]:
+    users = [o for o in bpy.data.objects if o.data == me]
+    if me.get("fdm_sf_slot") and not any(o != obj and fdm_material(o) for o in users):
+        # The slot is ours, but keep it if someone put their own material in it since.
+        overrides = any(s.link == "OBJECT" and s.material for o in users
+                        for s in o.material_slots)
+        if list(me.materials) == [None] and not overrides:
             me.materials.clear()
         del me["fdm_sf_slot"]
     mod = phong_modifier(obj)
