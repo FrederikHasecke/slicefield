@@ -1,5 +1,6 @@
 """FDM SliceField: N-panel (3D Viewport > Sidebar > FDM) for the slice-field material."""
 import textwrap
+import traceback
 
 import bpy
 from bpy.app.handlers import persistent
@@ -67,6 +68,11 @@ def _on_depsgraph(scene, depsgraph):
 def _on_load(_):
     _dirty.clear()
     STALE.clear()
+    core.fix_loaded_fields()
+    # The mesh may have been edited after slicing and saved like that: check once.
+    _dirty.update(o.name for o in bpy.data.objects if o.type == "MESH" and o.get("fdm_sf"))
+    if _dirty and not bpy.app.timers.is_registered(_check_dirty):
+        bpy.app.timers.register(_check_dirty, first_interval=1.0)
 
 
 def mm_per_unit(context):
@@ -129,27 +135,37 @@ class FDMSF_OT_slice(bpy.types.Operator):
         objs = [o for o in context.selected_objects if o.type == "MESH"]
         shared = active_settings(context)
         wm = context.window_manager
+        failed = []
         wm.progress_begin(0, len(objs))
         try:
             for i, obj in enumerate(objs):
-                own = core.settings_of(core.fdm_material(obj))
-                core.apply_to(obj, h=props.layer_height, texel=props.texel,
-                              settings=own or shared, mm_per_unit=mm_per_unit(context),
-                              pack=props.storage == "PACK",
-                              progress=lambda f, i=i: wm.progress_update(i + f))
-                STALE.discard(obj.name)
-        except RuntimeError as e:
-            self.report({"ERROR"}, str(e))
-            return {"CANCELLED"}
+                # One bad object must not cancel the rest: the ones already sliced
+                # changed the file, and CANCELLED would leave them out of the undo step.
+                try:
+                    own = core.settings_of(core.fdm_material(obj))
+                    core.apply_to(obj, h=props.layer_height, texel=props.texel,
+                                  settings=own or shared, mm_per_unit=mm_per_unit(context),
+                                  pack=props.storage == "PACK",
+                                  progress=lambda f, i=i: wm.progress_update(i + f))
+                    STALE.discard(obj.name)
+                except Exception as e:
+                    if not isinstance(e, RuntimeError):
+                        traceback.print_exc()
+                    failed.append(f"{obj.name}: {e}")
         finally:
             wm.progress_end()
         context.view_layer.update()
         _dirty.difference_update(o.name for o in objs)
+        done = len(objs) - len(failed)
+        for msg in failed:  # ERROR only when nothing was sliced: it raises in scripts
+            self.report({"WARNING"} if done else {"ERROR"}, msg)
+        if not done:
+            return {"CANCELLED"}
         if props.storage == "EXTERNAL" and not bpy.data.filepath:
             self.report({"WARNING"}, "Unsaved file: field textures are in the temp folder. "
                                      "Save the .blend and slice again to keep them")
-        else:
-            self.report({"INFO"}, f"Sliced {len(objs)} object(s)")
+        elif not failed:
+            self.report({"INFO"}, f"Sliced {done} object(s)")
         return {"FINISHED"}
 
 
