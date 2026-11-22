@@ -99,6 +99,13 @@ class FDMSF_Props(bpy.types.PropertyGroup):
     texel: bpy.props.FloatProperty(
         name="Resolution", default=core.TEXEL, min=0.03, max=0.3, step=1, precision=3,
         description=HELP["texel"] + " Needs a re-slice")
+    storage: bpy.props.EnumProperty(
+        name="Field Storage", default="PACK",
+        items=[("PACK", "Packed in .blend", "Keep the field textures inside the .blend: "
+                                            "the file can be shared or sent to a render farm as is"),
+               ("EXTERNAL", "External EXR Files", "Write the field textures to "
+                                                  "//slicefield_fields/ next to the .blend")],
+        description="Where the slice-field textures are stored (applies on the next slice)")
     diagnostic: bpy.props.BoolProperty(
         name="Diagnostic View", get=_diag_get, set=_diag_set,
         description="Flat colours: red = wall, green = perimeter line, blue = outline map hit")
@@ -128,6 +135,7 @@ class FDMSF_OT_slice(bpy.types.Operator):
                 own = core.settings_of(core.fdm_material(obj))
                 core.apply_to(obj, h=props.layer_height, texel=props.texel,
                               settings=own or shared, mm_per_unit=mm_per_unit(context),
+                              pack=props.storage == "PACK",
                               progress=lambda f, i=i: wm.progress_update(i + f))
                 STALE.discard(obj.name)
         except RuntimeError as e:
@@ -137,7 +145,7 @@ class FDMSF_OT_slice(bpy.types.Operator):
             wm.progress_end()
         context.view_layer.update()
         _dirty.difference_update(o.name for o in objs)
-        if not bpy.data.filepath:
+        if props.storage == "EXTERNAL" and not bpy.data.filepath:
             self.report({"WARNING"}, "Unsaved file: field textures are in the temp folder. "
                                      "Save the .blend and slice again to keep them")
         else:
@@ -221,6 +229,7 @@ class FDMSF_PT_main(bpy.types.Panel):
         _wrap(box, context, HELP["layer_height"])
         box.prop(props, "texel", text="Resolution (mm)")
         _wrap(box, context, HELP["texel"])
+        box.prop(props, "storage", text="Storage")
         n = sum(o.type == "MESH" for o in context.selected_objects)
         layout.operator("fdm_sf.slice", text=f"Slice & Apply ({n})", icon="MOD_ARRAY")
 

@@ -573,16 +573,47 @@ def write_exr(path, arr, half):
     out.close()
 
 
-def load_data_image(path):
-    """Load, or reload in place when re-slicing, a non-colour data image."""
+FIELD_KINDS = ("atlas", "index")
+
+
+def field_paths(obj, out_dir):
+    """Atlas / index EXR paths. Named after the .blend and the object, so two .blend
+    files sharing a folder (both with a "Cube") never overwrite each other's fields."""
     import bpy
-    img = next((i for i in bpy.data.images
-                if i.filepath and bpy.path.abspath(i.filepath) == path), None)
-    if img:
-        img.reload()
-    else:
-        img = bpy.data.images.load(path, check_existing=False)
+    stem = os.path.splitext(bpy.path.basename(bpy.data.filepath))[0] or "untitled"
+    tag = bpy.path.clean_name(f"{stem}_{obj.name}")
+    return {k: os.path.join(out_dir, f"{tag}_{k}.exr") for k in FIELD_KINDS}
+
+
+def field_images(mat):
+    """{kind: image} used by an FDM material (also recognises 0.2.0 files)."""
+    found = {}
+    for n in mat.node_tree.nodes if mat and mat.node_tree else ():
+        img = n.image if n.bl_idname == "ShaderNodeTexImage" else None
+        if img is None:
+            continue
+        kind = img.get("fdm_sf") or next(
+            (k for k in FIELD_KINDS if img.filepath.endswith(f"_{k}.exr")), None)
+        if kind:
+            found[kind] = img
+    return found
+
+
+def load_field_image(path, kind, pack):
+    """A new non-colour image for a field EXR. Packed images are read into the .blend
+    and their temp file deleted; external ones keep a blend-relative path."""
+    import bpy
+    img = bpy.data.images.load(path, check_existing=False)
     img.colorspace_settings.name = "Non-Color"
+    img["fdm_sf"] = kind
+    if pack:
+        img.pack()
+        os.remove(path)
+    elif bpy.data.filepath:
+        try:
+            img.filepath = bpy.path.relpath(path)
+        except ValueError:  # other drive on Windows: keep it absolute
+            pass
     return img
 
 
@@ -713,34 +744,53 @@ def settings_of(mat):
 
 
 def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=None,
-             mm_per_unit=None):
+             mm_per_unit=None, pack=None):
     """Slice obj and give it a slice-field material. mm_per_unit defaults to the
-    scene unit scale; pass 1.0 for millimetre data (unscaled STL). out_dir defaults to
-    <blend dir>/slicefield_fields (Blender's temp dir if unsaved); '//' paths are
-    blend-relative. Keeps the object's current settings group when re-slicing."""
+    scene unit scale; pass 1.0 for millimetre data (unscaled STL).
+
+    pack (default: True unless out_dir is given) stores the field textures inside the
+    .blend, so the file can be shared or sent to a render farm as is. Otherwise they are
+    EXRs in out_dir, default <blend dir>/slicefield_fields (Blender's temp dir if
+    unsaved); '//' paths are blend-relative. Keeps the object's current settings group
+    when re-slicing."""
     import bpy
-    out_dir = bpy.path.abspath(out_dir or ("//slicefield_fields" if bpy.data.filepath
-                                           else os.path.join(bpy.app.tempdir, "slicefield_fields")))
+    pack = out_dir is None if pack is None else bool(pack)
+    if pack:
+        out_dir = bpy.app.tempdir
+    elif not out_dir:
+        out_dir = ("//slicefield_fields" if bpy.data.filepath
+                   else os.path.join(bpy.app.tempdir, "slicefield_fields"))
+    out_dir = bpy.path.abspath(out_dir)
     os.makedirs(out_dir, exist_ok=True)
     h, texel = round(float(h), 4), round(float(texel), 4)  # UI floats are float32
     mm_per_unit = float(mm_per_unit or scene_mm_per_unit())
     t0 = time.time()
     A, b, P, tri, ghash = freeze(obj, mm_per_unit)
     lay, atlas, index = build_fields(P, tri, h, texel, progress)
-    tag = bpy.path.clean_name(obj.name)
-    ap, ip = os.path.join(out_dir, f"{tag}_atlas.exr"), os.path.join(out_dir, f"{tag}_index.exr")
-    write_exr(ap, atlas, half=True)
-    write_exr(ip, index, half=False)
+    paths = field_paths(obj, out_dir)
+    write_exr(paths["atlas"], atlas, half=True)
+    write_exr(paths["index"], index, half=False)
+    imgs = {k: load_field_image(paths[k], k, pack) for k in FIELD_KINDS}
     old = fdm_material(obj)
+    old_imgs = field_images(old)
     settings = settings or settings_of(old) or settings_group()
     settings_group(settings.name)  # add any settings missing from older files
-    mat = build_material(f"FDM_SliceField_{obj.name}", A, b, lay, load_data_image(ap),
-                         load_data_image(ip), settings, mm_per_unit)
+    name = f"FDM_SliceField_{obj.name}"
+    mat = build_material(name, A, b, lay, imgs["atlas"], imgs["index"], settings, mm_per_unit)
     obj.data.materials.clear()
     obj.data.materials.append(mat)
+    # Drop the previous material and images unless another object still uses them
+    # (a Shift+D copy shares its original's material until it is sliced itself).
     if old and old.users == 0:
         bpy.data.materials.remove(old)
+    for img in old_imgs.values():
+        if img.users == 0:
+            bpy.data.images.remove(img)
+    mat.name = name
+    for k, img in imgs.items():
+        img.name = os.path.basename(paths[k])
     info = dict(h=h, texel=texel, mm_per_unit=mm_per_unit, blocks=lay["blocks"], hash=ghash,
+                packed=pack,
                 seconds=round(time.time() - t0, 2), tris=len(tri),
                 atlas_mb=round(atlas.size * 2 / 1e6, 1))
     mat["fdm_sf"] = True
