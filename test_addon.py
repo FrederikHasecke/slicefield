@@ -39,6 +39,32 @@ nm, ni = len(bpy.data.materials), len(bpy.data.images)
 assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 assert core.settings_of(core.fdm_material(o1)).name.endswith(o1.name)
 assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni), (nm, ni, len(bpy.data.materials), len(bpy.data.images))
+# field textures: packed by default, external EXRs named after .blend + object
+imgs = core.field_images(core.fdm_material(o1))
+assert set(imgs) == {"atlas", "index"} and all(i.packed_file for i in imgs.values()), imgs
+sc.fdm_sf.storage = "EXTERNAL"
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
+assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni)
+imgs = core.field_images(core.fdm_material(o1))
+assert all(not i.packed_file for i in imgs.values())
+assert imgs["atlas"].filepath == "//slicefield_fields/t_Plate_atlas.exr", imgs["atlas"].filepath
+assert all(os.path.isfile(bpy.path.abspath(i.filepath)) for i in imgs.values())
+o1.name = "Plate2"                                            # rename: no material/image pile-up
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
+assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni)
+assert core.fdm_material(o1).name == "FDM_SliceField_Plate2"
+sc.fdm_sf.storage = "PACK"
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
+assert all(i.packed_file for i in core.field_images(core.fdm_material(o1)).values())
+# packed fields survive save + reload with the field folder gone
+import shutil
+shutil.rmtree(bpy.path.abspath("//slicefield_fields"))
+before = {k: sum(i.pixels[:]) for k, i in core.field_images(core.fdm_material(o1)).items()}
+bpy.ops.wm.save_mainfile()
+bpy.ops.wm.open_mainfile(filepath=bpy.data.filepath)
+o1, o2 = (bpy.data.objects[n] for n in ("Plate2", "Sphere"))
+after = {k: sum(i.pixels[:]) for k, i in core.field_images(core.fdm_material(o1)).items()}
+assert before == after and all(before.values()), (before, after)
 # moving is fine, editing geometry is stale
 o2.location.x += 0.01; bpy.context.view_layer.update(); A._check_dirty(); assert o2.name not in A.STALE
 o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()

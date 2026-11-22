@@ -20,15 +20,18 @@ The zip bundles shapely; numpy ships with Blender. There is no Windows-ARM build
 
 ## Use
 
-1. Put meshes in print orientation (+Z = build direction, real size) and save the `.blend`.
+1. Put meshes in print orientation (+Z = build direction, real size).
 2. Select them, then in *3D Viewport → Sidebar (N) → FDM* click **Slice & Apply**.
 
-Field EXRs go to `//slicefield_fields/` next to the `.blend`. Moving or rotating afterwards is
+The field textures are packed into the `.blend` by default, so the file can be shared or
+sent to a render farm as is. Set *Storage* to *External EXR Files* to write them to
+`//slicefield_fields/<blend>_<object>_{atlas,index}.exr` instead (smaller `.blend`; save the
+file first). Moving or rotating afterwards is
 fine: the pattern is frozen to the object. After a geometry or modifier edit the panel shows
 "Mesh changed: slice again" (mesh-hash check, about 1 s after edits stop).
 
 **Set before slicing:** Model Units (*Scene Units*, or *1 Unit = 1 mm* for STLs imported at
-scale 1; the panel warns when a part would print over 2 m), Layer Height, Resolution.
+scale 1; the panel warns when a part would print over 2 m), Layer Height, Resolution, Storage.
 
 **Live settings** live in a shared node group, *FDM SliceField Settings*, so an edit updates
 every object using it. The copy icon gives the active object its own copy:
