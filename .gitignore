@@ -8,7 +8,7 @@ __pycache__/
 /fdm_slicefield/wheels/*.whl
 
 # dev-checkout shapely (`python3 wheels.py vendor`)
-/.vendor/
+/.vendor
 
 # script / add-on output
 /out/
