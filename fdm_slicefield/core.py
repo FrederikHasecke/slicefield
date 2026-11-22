@@ -181,6 +181,9 @@ def build_fields(P, tri, h=LAYER_H, texel=TEXEL, progress=None):
 
     lx = int(math.ceil(nl / max(1, MAX_TEX // nby)))
     index = np.full((int(math.ceil(nl / lx)) * nby, lx * nbx), -1.0, np.float32)
+    if index.shape[1] > MAX_TEX:
+        raise RuntimeError(f"part too large for the field index ({nl} layers x {nby} "
+                           "block rows); use a coarser field resolution or layer height")
     for s, (j, by, bx) in enumerate(slots):
         index[(j // lx) * nby + by, (j % lx) * nbx + bx] = s
     lay = dict(h=h, texel=texel, x0=x0, y0=y0, nbx=nbx, nby=nby, nl=nl, lx=lx, sx=sx_n,
@@ -583,7 +586,10 @@ def field_paths(obj, out_dir):
     files sharing a folder (both with a "Cube") never overwrite each other's fields."""
     import bpy
     stem = os.path.splitext(bpy.path.basename(bpy.data.filepath))[0] or "untitled"
-    tag = bpy.path.clean_name(f"{stem}_{obj.name}")
+    raw = f"{stem}_{obj.name}"
+    tag = bpy.path.clean_name(raw)
+    if tag != raw:  # "Part.001" and "Part_001" both clean to "Part_001": keep them apart
+        tag += "_" + hashlib.blake2b(raw.encode(), digest_size=3).hexdigest()
     return {k: os.path.join(out_dir, f"{tag}_{k}.exr") for k in FIELD_KINDS}
 
 
@@ -601,6 +607,23 @@ def field_images(mat):
     return found
 
 
+def full_precision_index(img, kind):
+    """Blender uploads float images to the GPU as half floats, which hold integers
+    exactly only up to 2048. Index slots go far higher, so in EEVEE and the viewport
+    a half index reads a neighbouring block's field."""
+    if kind == "index" and img.use_half_precision and not img.library:
+        img.use_half_precision = False
+
+
+def fix_loaded_fields():
+    """Files sliced before the index was forced to full precision."""
+    import bpy
+    for mat in bpy.data.materials:
+        if mat.get("fdm_sf"):
+            for kind, img in field_images(mat).items():
+                full_precision_index(img, kind)
+
+
 def load_field_image(path, kind, pack):
     """A new non-colour image for a field EXR. Packed images are read into the .blend
     and their temp file deleted; external ones keep a blend-relative path."""
@@ -608,6 +631,7 @@ def load_field_image(path, kind, pack):
     img = bpy.data.images.load(path, check_existing=False)
     img.colorspace_settings.name = "Non-Color"
     img["fdm_sf"] = kind
+    full_precision_index(img, kind)
     if pack:
         img.pack()
         os.remove(path)
@@ -726,8 +750,13 @@ def freeze(obj, mm_per_unit):
     """Object-space -> print-mm affine from the current world placement
     (each part independently centred in XY, min Z on the bed), plus the
     Phong-smoothed triangle soup to slice in print mm."""
+    new_mod = phong_modifier(obj) is None
     ensure_phong_modifier(obj)
     co, tri, tl, cn = mesh_arrays(obj)
+    if not len(tri):
+        if new_mod:
+            obj.modifiers.remove(phong_modifier(obj))
+        raise RuntimeError("no faces to slice")
     M = np.array(obj.matrix_world)
     A = mm_per_unit * M[:3, :3]
     W = co @ A.T + mm_per_unit * M[:3, 3]
@@ -815,6 +844,8 @@ def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=
     unsaved); '//' paths are blend-relative. Keeps the object's current settings group
     when re-slicing."""
     import bpy
+    if obj.library or obj.data.library or obj.override_library:
+        raise RuntimeError("linked from a library; make it local first")
     pack = out_dir is None if pack is None else bool(pack)
     if pack:
         out_dir = bpy.app.tempdir
