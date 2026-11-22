@@ -11,9 +11,18 @@ section below as the GitHub release notes.
   keeps the field textures inside the .blend, so the file can be shared or sent to a
   render farm as is, and unsaved files no longer lose their fields on restart.
   *External EXR Files* keeps the previous behaviour.
+- **Remove FDM Material** (× next to the slice info): restores the object's own materials
+  and removes the FDM Phong modifier. Python: `remove_from(obj)`.
 - CI on Blender 4.2 LTS and 5.2 LTS; tagged versions build and publish the zips.
 
+### Changed
+- Slicing no longer deletes the mesh's materials. The FDM material is linked to the
+  object in every slot; the mesh keeps its own materials (multi-material meshes keep their
+  slots and face assignments).
+
 ### Fixed
+- Linked duplicates (Alt+D, shared mesh) shared one FDM material, so all of them showed
+  the fields of whichever was sliced last. Each object now gets its own.
 - Slicing failed on Blender 4.2–4.5 (new materials have no node tree there).
 - Two .blend files in the same folder with objects of the same name overwrote each
   other's field EXRs. External fields are now named `<blend>_<object>_atlas.exr` and use

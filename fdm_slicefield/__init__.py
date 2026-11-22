@@ -196,6 +196,26 @@ class FDMSF_OT_make_unique(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class FDMSF_OT_remove(bpy.types.Operator):
+    bl_idname = "fdm_sf.remove"
+    bl_label = "Remove FDM Material"
+    bl_description = ("Restore the selected objects' own materials and remove the FDM Phong "
+                      "modifier")
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return any(o.type == "MESH" and o.get("fdm_sf") for o in context.selected_objects)
+
+    def execute(self, context):
+        objs = [o for o in context.selected_objects if o.type == "MESH" and o.get("fdm_sf")]
+        for obj in objs:
+            core.remove_from(obj)
+            STALE.discard(obj.name)
+        self.report({"INFO"}, f"Removed from {len(objs)} object(s)")
+        return {"FINISHED"}
+
+
 def _wrap(layout, context, text):
     col = layout.column(align=True)
     col.scale_y = 0.75
@@ -236,7 +256,9 @@ class FDMSF_PT_main(bpy.types.Panel):
         info = obj.get("fdm_sf") if obj else None
         if info:
             box = layout.box().column(align=True)
-            box.label(text=f"{obj.name}: {info['h']:.2f} mm layers", icon="CHECKMARK")
+            row = box.row()
+            row.label(text=f"{obj.name}: {info['h']:.2f} mm layers", icon="CHECKMARK")
+            row.operator("fdm_sf.remove", text="", icon="X", emboss=False)
             box.label(text=f"{info['blocks']} blocks · {info['atlas_mb']} MB · {info['seconds']} s")
             if obj.name in STALE:
                 box.alert = True
@@ -272,7 +294,7 @@ def _settings_panel(title, keys, closed):
 
 
 classes = [FDMSF_Props, FDMSF_OT_slice, FDMSF_OT_filament_preset, FDMSF_OT_make_unique,
-           FDMSF_PT_main] + [_settings_panel(*g) for g in GROUPS]
+           FDMSF_OT_remove, FDMSF_PT_main] + [_settings_panel(*g) for g in GROUPS]
 
 
 def register():
