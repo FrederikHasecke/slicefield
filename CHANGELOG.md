@@ -14,6 +14,7 @@ section below as the GitHub release notes.
 - CI on Blender 4.2 LTS and 5.2 LTS; tagged versions build and publish the zips.
 
 ### Fixed
+- Slicing failed on Blender 4.2–4.5 (new materials have no node tree there).
 - Two .blend files in the same folder with objects of the same name overwrote each
   other's field EXRs. External fields are now named `<blend>_<object>_atlas.exr` and use
   blend-relative paths.
