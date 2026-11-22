@@ -56,6 +56,12 @@ assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni), (nm, ni, len
 # field textures: packed by default, external EXRs named after .blend + object
 imgs = core.field_images(core.fdm_material(o1))
 assert set(imgs) == {"atlas", "index"} and all(i.packed_file for i in imgs.values()), imgs
+# four field blocks per atlas texel (RGBA), index exact on the GPU, real memory reported
+assert imgs["atlas"].alpha_mode == "CHANNEL_PACKED" and imgs["atlas"].channels == 4
+assert not imgs["index"].use_half_precision, "index must be full precision right after slicing"
+w, h = imgs["atlas"].size
+assert w * h * core.ATLAS_CH >= o1["fdm_sf"]["blocks"] * (core.BLOCK + 2) ** 2
+assert o1["fdm_sf"]["mem_mb"] >= w * h * 16 / 1e6 - 0.1, dict(o1["fdm_sf"])
 sc.fdm_sf.storage = "EXTERNAL"
 assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni)
