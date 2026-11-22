@@ -27,6 +27,8 @@ PLATFORMS = {  # pip --platform tag -> wheel filename fragment
     "macosx_11_0_arm64": "macosx_11_0_arm64",
     "macosx_10_9_x86_64": "macosx_10_9_x86_64",
 }
+# Blender 5.x (cp313) has no Intel-mac build, and shapely publishes no cp313 macosx_10_9 wheel.
+SKIP = {("3.13", "macosx_10_9_x86_64")}
 HOST = {
     ("Linux", "x86_64"): "manylinux_2_17_x86_64",
     ("Linux", "aarch64"): "manylinux_2_17_aarch64",
@@ -44,6 +46,8 @@ def download(version):
     os.makedirs(WHEELS, exist_ok=True)
     for py in PYTHONS:
         for plat in PLATFORMS:
+            if (py, plat) in SKIP:
+                continue
             subprocess.run([sys.executable, "-m", "pip", "download", f"shapely=={version}",
                             "--only-binary=:all:", "--no-deps", "--python-version", py,
                             "--platform", plat, "-d", WHEELS], check=True)
