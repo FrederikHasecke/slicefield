@@ -838,8 +838,12 @@ def settings_of(mat):
     return gn.node_tree if gn else None
 
 
-def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=None,
-             mm_per_unit=None, pack=None):
+# apply_steps is a generator so the add-on can slice without freezing Blender: the bpy
+# work runs on the calling (main) thread, and it yields (P, tri, h, texel) for
+# build_fields, which is pure numpy/shapely and can run on a worker thread. Send the
+# result back with finish_steps() to get the info dict. apply_to does it all in one go.
+def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
+                mm_per_unit=None, pack=None):
     """Slice obj and give it a slice-field material. mm_per_unit defaults to the
     scene unit scale; pass 1.0 for millimetre data (unscaled STL).
 
@@ -861,7 +865,7 @@ def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=
     mm_per_unit = float(mm_per_unit or scene_mm_per_unit())
     t0 = time.time()
     A, b, P, tri, ghash = freeze(obj, mm_per_unit)
-    lay, atlas, index = build_fields(P, tri, h, texel, progress)
+    lay, atlas, index = yield P, tri, h, texel
     paths = field_paths(obj, out_dir)
     write_exr(paths["atlas"], atlas, half=True)
     write_exr(paths["index"], index, half=False)
@@ -887,6 +891,23 @@ def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=
     obj["fdm_sf"] = info
     print(f"SLICEFIELD {obj.name}: {info}")
     return info
+
+
+def finish_steps(steps, fields):
+    """Send build_fields' result into an apply_steps generator; returns its info."""
+    try:
+        steps.send(fields)
+    except StopIteration as done:
+        return done.value
+    raise RuntimeError("apply_steps did not finish")
+
+
+def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=None,
+             mm_per_unit=None, pack=None):
+    """Slice obj and give it a slice-field material (see apply_steps for the arguments).
+    progress(f) is called with f in 0..1 while the fields are built."""
+    steps = apply_steps(obj, out_dir, h, texel, settings, mm_per_unit, pack)
+    return finish_steps(steps, build_fields(*next(steps), progress=progress))
 
 
 def is_stale(obj):
