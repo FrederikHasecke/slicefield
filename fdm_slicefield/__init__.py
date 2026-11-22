@@ -170,7 +170,8 @@ class SliceJob:
     def _finish(self):
         obj, err = bpy.data.objects.get(self.current), self.result
         self.result = None
-        if isinstance(err, _Cancelled):
+        if isinstance(err, _Cancelled) or self.cancel.is_set():
+            # also when Esc came after the worker's last progress tick: drop the result
             self.cancelled = True
             self._abandon(obj, None)
         elif isinstance(err, BaseException):

@@ -123,6 +123,11 @@ job.cancel.set()
 run(job)
 assert job.cancelled and not job.done and job.i == 1, vars(job)  # Sphere never started
 assert "fdm_sf" not in big and core.fdm_material(big) is None and core.phong_modifier(big) is None
+mat_before = core.fdm_material(o2)                           # Esc after the last tick
+job = A.SliceJob(bpy.context, [o2])
+job.step(threaded=True); job.thread.join(); job.cancel.set()
+run(job)
+assert job.cancelled and not job.done and core.fdm_material(o2) is mat_before, vars(job)
 empty = bpy.data.objects.new("NoFaces", bpy.data.meshes.new("NoFaces"))
 bpy.context.scene.collection.objects.link(empty)
 job = run(A.SliceJob(bpy.context, [empty, o2]))
