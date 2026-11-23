@@ -1,0 +1,73 @@
+name: Bug report
+description: Something renders wrong, errors out, or doesn't work
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the README "Known gaps" list first; your problem may already be listed there.
+  - type: input
+    id: blender
+    attributes:
+      label: Blender version
+      placeholder: "5.2.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      placeholder: "Windows 11, Ubuntu 24.04, macOS 15 (Apple Silicon)"
+    validations:
+      required: true
+  - type: input
+    id: addon
+    attributes:
+      label: Add-on version
+      description: Preferences > Add-ons > FDM SliceField, or `version` in `blender_manifest.toml`.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Render engine
+      description: Where does the problem show?
+      multiple: true
+      options:
+        - Cycles
+        - EEVEE
+        - Viewport (Material Preview)
+        - Viewport (Solid / other)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, what you expected, what happened instead.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Drag an image in. A native-size crop of the problem area is more useful than a full-frame render.
+    validations:
+      required: true
+  - type: textarea
+    id: blend
+    attributes:
+      label: Minimal .blend (optional)
+      description: Drag a .zip containing the smallest scene that shows the problem.
+  - type: textarea
+    id: console
+    attributes:
+      label: Console output (optional)
+      description: |
+        Windows: Window > Toggle System Console. Linux/macOS: start Blender from a terminal.
+        Paste any traceback or warnings.
+      render: text
