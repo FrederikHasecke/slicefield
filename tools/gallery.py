@@ -1,6 +1,6 @@
 """Contact sheet of renders, one row per glob pattern (needs Pillow):
 
-    python3 gallery.py OUT.png "out/renders/Suzanne_*.png" "out/renders/Sphere_*.png"
+    python3 tools/gallery.py OUT.png "out/renders/Suzanne_*.png" "out/renders/Sphere_*.png"
 """
 import glob
 import os
