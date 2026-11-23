@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 THREADS=${SF_THREADS:-2}
 LOCK=${SF_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/slicefield-heavy.lock}
 PYTHON=${SF_PYTHON:-python3}
-export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+export SF_THREADS=$THREADS OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 
 capped() { flock "$LOCK" nice -n 19 ionice -c3 "$@"; }
 blender_capped() { capped blender -b --threads "$THREADS" "$@"; }
@@ -37,6 +37,10 @@ case "${1:-fast}" in
     core) core ;;
     fast) fast ;;
     addon) addon ;;
-    run) shift; capped "$@" ;;
+    run)
+        shift
+        # Blender takes --threads for everything it does, not only the render
+        if [ "$(basename "${1:-}")" = blender ]; then set -- "$1" --threads "$THREADS" "${@:2}"; fi
+        capped "$@" ;;
     *) sed -n '2,12p' "$0"; exit 2 ;;
 esac
