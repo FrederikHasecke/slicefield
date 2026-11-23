@@ -21,7 +21,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 try:
     import shapely
-except ImportError:  # dev checkout: shapely unpacked by `wheels.py vendor` into <repo>/.vendor
+except ImportError:  # dev checkout: shapely unpacked by `tools/wheels.py vendor` into <repo>/.vendor
     sys.path.append(os.path.join(HERE, "..", ".vendor"))
     import shapely
 

@@ -1,8 +1,8 @@
 """Manage the shapely wheels the extension bundles (numpy ships with Blender).
 
-    python3 wheels.py download [--version 2.1.2]  # all Blender pythons x platforms, then `manifest`
-    python3 wheels.py manifest                    # rewrite the manifest's wheels list from the folder
-    python3 wheels.py vendor [--python 3.13]      # unpack this host's wheel into .vendor/ (dev checkout)
+    python3 tools/wheels.py download [--version 2.1.2]  # all Blender pythons x platforms, then `manifest`
+    python3 tools/wheels.py manifest                    # rewrite the manifest's wheels list from the folder
+    python3 tools/wheels.py vendor [--python 3.13]      # unpack this host's wheel into .vendor/ (dev checkout)
 
 cp311 = Blender 4.2-4.5, cp313 = Blender 5.x. shapely has no Windows-ARM wheel.
 `download` needs pip in the running interpreter; it fetches binaries only.
@@ -15,7 +15,7 @@ import subprocess
 import sys
 import zipfile
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WHEELS = os.path.join(ROOT, "fdm_slicefield", "wheels")
 MANIFEST = os.path.join(ROOT, "fdm_slicefield", "blender_manifest.toml")
 VENDOR = os.path.join(ROOT, ".vendor")
@@ -56,7 +56,7 @@ def download(version):
 def manifest():
     names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(WHEELS, "*.whl")))
     if not names:
-        sys.exit(f"no wheels in {WHEELS}; run `python3 wheels.py download` first")
+        sys.exit(f"no wheels in {WHEELS}; run `python3 tools/wheels.py download` first")
     block = "wheels = [\n" + "".join(f'  "./wheels/{n}",\n' for n in names) + "]"
     text = open(MANIFEST).read()
     new, n = re.subn(r"^wheels = \[.*?^\]", block, text, flags=re.S | re.M)
@@ -74,7 +74,7 @@ def vendor(py):
     hits = [p for p in glob.glob(os.path.join(WHEELS, f"shapely-*-{tag}-{tag}-*.whl"))
             if PLATFORMS[plat] in os.path.basename(p)]
     if not hits:
-        sys.exit(f"no {tag} {plat} wheel in {WHEELS}; run `python3 wheels.py download` first")
+        sys.exit(f"no {tag} {plat} wheel in {WHEELS}; run `python3 tools/wheels.py download` first")
     with zipfile.ZipFile(hits[0]) as z:
         z.extractall(VENDOR)
         for info in z.infolist():  # zipfile drops the exec bit on bundled libs

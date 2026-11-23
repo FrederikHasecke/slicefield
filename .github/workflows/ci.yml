@@ -11,6 +11,22 @@ permissions:
   contents: read
 
 jobs:
+  pytest:
+    name: pytest (field maths, no Blender)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install numpy shapely pytest
+
+      - name: Run tests
+        run: pytest
+
   test:
     name: Blender ${{ matrix.blender }}
     runs-on: ubuntu-latest
@@ -61,15 +77,15 @@ jobs:
 
       - name: Fetch and vendor shapely
         run: |
-          python wheels.py download
+          python tools/wheels.py download
           git diff --exit-code fdm_slicefield/blender_manifest.toml  # manifest wheel list is current
-          python wheels.py vendor --python ${{ matrix.python }}
+          python tools/wheels.py vendor --python ${{ matrix.python }}
 
       - name: Validate manifest
         run: blender --command extension validate fdm_slicefield
 
       - name: Field self-check
-        run: blender -b --factory-startup --python-exit-code 1 --python slicefield.py -- --check
+        run: blender -b --factory-startup --python-exit-code 1 --python tools/slicefield.py -- --check
 
       - name: Add-on test
         run: blender -b --factory-startup --python-exit-code 1 --python test_addon.py
@@ -108,7 +124,7 @@ jobs:
 
       - name: Build
         run: |
-          python wheels.py download
+          python tools/wheels.py download
           mkdir -p dist
           blender -b --command extension build --source-dir fdm_slicefield --output-dir dist \
             --split-platforms

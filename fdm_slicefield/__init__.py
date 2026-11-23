@@ -386,6 +386,27 @@ def _fmt_mb(mb):
     return f"{mb / 1000:.1f} GB" if mb >= 1000 else f"{mb:.0f} MB"
 
 
+OVERSIZE_MM = 2000.0  # a part printing longer than this is almost certainly mm data
+
+
+def _selected_meshes(context, active):
+    objs = {o.name: o for o in context.selected_objects if o.type == "MESH"}
+    if active and active.type == "MESH":
+        objs[active.name] = active
+    return list(objs.values())
+
+
+class FDMSF_OT_use_mm(bpy.types.Operator):
+    bl_idname = "fdm_sf.use_mm"
+    bl_label = "Use 1 Unit = 1 mm"
+    bl_description = "Treat one Blender unit as 1 mm (STL/3MF imported at scale 1). Slice again to apply"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        context.scene.fdm_sf.units = "MM"
+        return {"FINISHED"}
+
+
 def _wrap(layout, context, text):
     col = layout.column(align=True)
     col.scale_y = 0.75
@@ -405,13 +426,16 @@ class FDMSF_PT_main(bpy.types.Panel):
         obj = context.active_object
 
         layout.prop(props, "units")
-        if obj and obj.type == "MESH":
-            size_mm = max(obj.dimensions) * mm_per_unit(context)
-            if props.units == "SCENE" and size_mm > 2000.0:
+        if props.units == "SCENE":
+            big = max(_selected_meshes(context, obj),
+                      key=lambda o: max(o.dimensions), default=None)
+            if big and max(big.dimensions) * mm_per_unit(context) > OVERSIZE_MM:
                 box = layout.box()
                 box.alert = True
-                _wrap(box, context, f"{obj.name} would print {size_mm / 1000:.1f} m tall/wide. "
-                                    "Millimetre data? Set Model Units to 1 Unit = 1 mm.")
+                _wrap(box, context, f"{big.name} would print "
+                                    f"{max(big.dimensions) * mm_per_unit(context) / 1000:.1f} m "
+                                    "tall/wide. Millimetre data, e.g. an STL/3MF imported at scale 1?")
+                box.operator("fdm_sf.use_mm")
 
         box = layout.box()
         box.label(text="Set before slicing", icon="MOD_LINEART")
@@ -478,7 +502,7 @@ def _settings_panel(title, keys, closed):
 
 
 classes = [FDMSF_Props, FDMSF_OT_slice, FDMSF_OT_filament_preset, FDMSF_OT_make_unique,
-           FDMSF_OT_remove, FDMSF_PT_main] + [_settings_panel(*g) for g in GROUPS]
+           FDMSF_OT_remove, FDMSF_OT_use_mm, FDMSF_PT_main] + [_settings_panel(*g) for g in GROUPS]
 
 
 def register():

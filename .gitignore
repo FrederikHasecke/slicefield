@@ -4,10 +4,10 @@ __pycache__/
 # build output: publish the zips as release assets instead
 /dist/
 
-# bundled wheels: fetched by `python3 wheels.py download`
+# bundled wheels: fetched by `python3 tools/wheels.py download`
 /fdm_slicefield/wheels/*.whl
 
-# dev-checkout shapely (`python3 wheels.py vendor`)
+# dev-checkout shapely (`python3 tools/wheels.py vendor`)
 /.vendor
 
 # script / add-on output

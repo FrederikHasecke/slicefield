@@ -38,7 +38,7 @@ fine: the pattern is frozen to the object. After a geometry or modifier edit the
 "Mesh changed: slice again" (mesh-hash check, about 1 s after edits stop).
 
 **Set before slicing:** Model Units (*Scene Units*, or *1 Unit = 1 mm* for STLs imported at
-scale 1; the panel warns when a part would print over 2 m), Layer Height, Resolution, Storage.
+scale 1; the panel warns when a part would print over 2 m and offers a button to switch), Layer Height, Resolution, Storage.
 
 **Live settings** live in a shared node group, *FDM SliceField Settings*, so an edit updates
 every object using it. The copy icon gives the active object its own copy:
@@ -87,11 +87,13 @@ replaced, and an assessment of fluid simulation.
 
 ```
 fdm_slicefield/     the extension: core.py (fields + material), __init__.py (N-panel)
-slicefield.py       headless / Python-console entry
+tests/              pytest suite for the field maths (no Blender needed)
 test_addon.py       end-to-end add-on test (builds its own scene)
-render_tests.py     product + macro renders of every mesh in a scene
-gallery.py          contact sheet of renders (needs Pillow)
-wheels.py           fetch shapely wheels, sync the manifest, vendor for dev
+tools/              dev scripts:
+  slicefield.py       headless / Python-console entry
+  render_tests.py     product + macro renders of every mesh in a scene
+  gallery.py          contact sheet of renders (needs Pillow)
+  wheels.py           fetch shapely wheels, sync the manifest, vendor for dev
 docs/               design notes and README images
 ```
 
@@ -100,17 +102,25 @@ cp313 = 5.x), then unpack this machine's wheel into `.vendor/` so the scripts ca
 outside the installed extension:
 
 ```bash
-python3 wheels.py download
+python3 tools/wheels.py download
 ```
 
 ```bash
-python3 wheels.py vendor --python 3.13
+python3 tools/wheels.py vendor --python 3.13
 ```
 
-Checks (field maths, then operators / shared settings / re-slice / staleness):
+Checks. The field maths in `core.py` (`build_fields`, `lookup`, `phong_points`, ...) is tested
+without Blender; it needs numpy, shapely and pytest:
 
 ```bash
-blender -b --factory-startup --python-exit-code 1 --python slicefield.py -- --check
+pip install numpy shapely pytest && pytest
+```
+
+Then, in Blender, the same maths via `--check`, and operators / shared settings / re-slice /
+staleness:
+
+```bash
+blender -b --factory-startup --python-exit-code 1 --python tools/slicefield.py -- --check
 ```
 
 ```bash
@@ -123,11 +133,11 @@ Build the per-platform zips into `dist/`:
 mkdir -p dist && blender -b --command extension build --source-dir fdm_slicefield --output-dir dist --split-platforms
 ```
 
-Scripting: `import slicefield; slicefield.apply_to(obj, h=0.2)`. Headless:
-`blender -b file.blend --python slicefield.py -- --objects A,B [--layer 0.16] [--mm] --save out.blend`.
-Renders: `blender -b scene.blend --python render_tests.py -- [--objects A,B] [--samples 64] [--res 900]
+Scripting: `import slicefield; slicefield.apply_to(obj, h=0.2)` (with `tools/` on `sys.path`). Headless:
+`blender -b file.blend --python tools/slicefield.py -- --objects A,B [--layer 0.16] [--mm] --save out.blend`.
+Renders: `blender -b scene.blend --python tools/render_tests.py -- [--objects A,B] [--samples 64] [--res 900]
 [--macro "0.5,0.5;0.4,0.65"] [--diagnostic] [--out DIR]` (the scene is never saved), then
-`python3 gallery.py sheet.png "out/renders/Suzanne_*.png"`.
+`python3 tools/gallery.py sheet.png "out/renders/Suzanne_*.png"`.
 
 ## License
 

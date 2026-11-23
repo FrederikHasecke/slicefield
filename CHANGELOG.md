@@ -13,7 +13,13 @@ section below as the GitHub release notes.
   *External EXR Files* keeps the previous behaviour.
 - **Remove FDM Material** (× next to the slice info): restores the object's own materials
   and removes the FDM Phong modifier. Python: `remove_from(obj)`.
+- **Use 1 Unit = 1 mm** button in the oversize warning: when a selected mesh would print
+  over 2 m with *Scene Units* (typically an STL/3MF imported at scale 1), one click sets
+  *Model Units* to *1 Unit = 1 mm*. The warning now checks the whole selection, not only
+  the active object.
 - CI on Blender 4.2 LTS and 5.2 LTS; tagged versions build and publish the zips.
+- `pytest` suite for the field maths in `core.py` (`build_fields`, `lookup`,
+  `phong_points`, `self_check`), runnable without Blender and run in CI.
 
 ### Changed
 - **Field textures take a quarter of the memory.** Blender holds every float image as
@@ -23,6 +29,8 @@ section below as the GitHub release notes.
   unchanged. Objects sliced before keep working; slice again to get the smaller format.
 - The panel shows the real memory of the field textures (it showed the half-float file
   size, about 1/8 of the RAM used) and warns above 1 GB.
+- Dev scripts (`slicefield.py`, `render_tests.py`, `gallery.py`, `wheels.py`) moved to
+  `tools/`; run them as `tools/<name>.py`.
 - Slicing no longer freezes Blender. The field computation runs on a worker thread while
   the panel and status bar show progress; the view can still be navigated and **Esc**
   cancels. One object that fails to slice no longer stops the others; scripts
