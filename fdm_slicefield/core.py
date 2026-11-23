@@ -41,6 +41,7 @@ SETTINGS = {
     "color": (0.0, 0.097, 0.931, 1.0),
     "roughness": 0.34,
     "subsurface": 0.05,
+    "transmission": 0.0,
     "line_width": 0.44,
     "perimeters": 2.0,
     "skin_angle": 45.0,
@@ -58,8 +59,9 @@ SETTINGS = {
 FILLER = ("grain", "grain_size", "streak", "mottle", "glint")
 
 def _preset(**kw):
-    """A preset also clears the filler look, so leaving Wood Fill gives plain plastic."""
-    return {**{k: SETTINGS[k] for k in FILLER}, **kw}
+    """A preset also clears the filler look and transmission, so leaving Wood Fill or
+    Translucent PETG gives plain plastic."""
+    return {**{k: SETTINGS[k] for k in FILLER + ("transmission",)}, **kw}
 
 
 FILAMENT_PRESETS = {
@@ -68,7 +70,7 @@ FILAMENT_PRESETS = {
     "SILK_PLA": _preset(roughness=0.16, subsurface=0.02),
     "PETG": _preset(roughness=0.22, subsurface=0.12),
     "ABS": _preset(roughness=0.45, subsurface=0.03),
-    "TRANSLUCENT_PETG": _preset(roughness=0.14, subsurface=0.45),
+    "TRANSLUCENT_PETG": _preset(roughness=0.12, subsurface=0.0, transmission=1.0),
     "TPU": _preset(roughness=0.40, subsurface=0.08),
     # Milled fibre: dark, matte, fine speckle, sparse glints off fibre ends.
     "CARBON_FIBRE": _preset(color=(0.008, 0.008, 0.009, 1.0), roughness=0.62, subsurface=0.0,
@@ -805,6 +807,7 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
            (P["roughness"] + 0.12 * g.pow(valley, 4.0) + P["streak"] * (0.4 * sn))
            * (1.0 - 0.85 * glint_m))
     g.feed(bsdf.inputs["Subsurface Weight"], P["subsurface"])
+    g.feed(bsdf.inputs["Transmission Weight"], P["transmission"])
     bsdf.inputs["Subsurface Scale"].default_value = SUBSURFACE_MM / mm_per_unit
     bsdf.inputs["Subsurface Radius"].default_value = (1.0, 1.0, 1.0)
 
