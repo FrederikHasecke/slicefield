@@ -2,7 +2,9 @@
 
     blender -b scene.blend --python tools/render_tests.py -- \
         [--objects A,B] [--samples 128] [--res 1000] [--macro "0.5,0.5;0.4,0.65"] \
-        [--macro-dist 0.016] [--diagnostic] [--out DIR]
+        [--macro-dist 0.016] [--diagnostic] [--cpu] [--threads N] [--out DIR]
+--cpu skips the GPU (the default uses the first GPU backend that works). Render threads
+default to $SF_THREADS, else 2.
 Meshes must be in print orientation (+Z = build direction, real size). Renders and
 fields_report.json go to DIR/renders, field EXRs to DIR/fields (default DIR: ./out).
 The source scene is opened read-only (never saved).
@@ -34,7 +36,7 @@ diag = "--diagnostic" in argv
 sc.render.engine = "CYCLES"
 prefs = bpy.context.preferences.addons["cycles"].preferences
 sc.cycles.device = "CPU"
-for backend in ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):  # first GPU backend that works
+for backend in () if "--cpu" in argv else ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):  # first GPU backend that works
     try:
         prefs.compute_device_type = backend
     except TypeError:
@@ -45,6 +47,8 @@ for backend in ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):  # first GPU backend
             dev.use = True
         sc.cycles.device = "GPU"
         break
+sc.render.threads_mode = "FIXED"  # tools/check.sh run exports SF_THREADS; never all cores
+sc.render.threads = int(arg("--threads", os.environ.get("SF_THREADS", 2)))
 sc.cycles.samples = int(arg("--samples", 128))
 sc.cycles.use_denoising = False
 res = int(arg("--res", 1000))

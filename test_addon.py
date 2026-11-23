@@ -14,7 +14,7 @@ bpy.ops.wm.read_homefile(use_empty=True)
 sc = bpy.context.scene
 bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0.6), scale=(20, 16, 1.2))
 bpy.context.object.name = "Plate"
-bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=8, location=(30, 0, 8))
+bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=3, location=(30, 0, 3))
 bpy.context.object.name = "Sphere"
 bpy.ops.object.shade_smooth()
 sph = bpy.context.object.data                                 # two user materials, kept by slicing
