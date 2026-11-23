@@ -29,7 +29,14 @@
 4. **Variation:** per-layer wall relief (flow banding) and per-road tread relief come
    from white noise keyed on layer and road index (no smooth/fractal noise). Bed contact
    (`j=0`, facing down) is flat. Elevated undersides get deeper, rounder "bridge" roads.
-5. **Smooth shading:** the shader and the slicer both use the Phong-tessellated surface
+5. **Seam:** every layer is sliced once more, the raw segments are joined into loops
+   (endpoints rounded to 1e-5 mm, `line_merge`), and each loop gets one seam point (rear,
+   aligned to the layer below, or random). A seam texture with the index's layout holds,
+   per (layer, block), the offsets of the two seams nearest the block (RGBA half, channel
+   packed). Risers read it with one tap at `j_riser` and tilt their normal along the wall
+   by the slope of a bump `H(1 − ρ²/R²)²` (R = 0.3 mm, H = 0.04 mm × 0.5–1.5 per layer),
+   and round their bead by the same weight.
+6. **Smooth shading:** the shader and the slicer both use the Phong-tessellated surface
    (shape factor 0.75; per-corner data from the *FDM Phong* Geometry Nodes modifier), so
    layer lines and outlines on low-poly smooth meshes come out round.
 
