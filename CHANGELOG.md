@@ -16,6 +16,13 @@ section below as the GitHub release notes.
 - CI on Blender 4.2 LTS and 5.2 LTS; tagged versions build and publish the zips.
 
 ### Changed
+- **Field textures take a quarter of the memory.** Blender holds every float image as
+  RGBA float32, so the old 1-channel atlas wasted three of four channels. Four field
+  blocks now share each texel. A 150 mm cube: atlas 338 MB → 84 MB in RAM; Blender's
+  process memory after a render 551 → 291 MB (Cycles), 722 → 550 MB (EEVEE). Renders are
+  unchanged. Objects sliced before keep working; slice again to get the smaller format.
+- The panel shows the real memory of the field textures (it showed the half-float file
+  size, about 1/8 of the RAM used) and warns above 1 GB.
 - Slicing no longer deletes the mesh's materials. The FDM material is linked to the
   object in every slot; the mesh keeps its own materials (multi-material meshes keep their
   slots and face assignments).
