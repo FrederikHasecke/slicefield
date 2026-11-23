@@ -13,12 +13,15 @@ GROUPS = [
     ("Filament", ["color", "roughness", "subsurface"], False),
     ("Lines", ["line_width", "perimeters", "skin_angle"], False),
     ("Surface", ["relief", "layer_jitter", "road_jitter"], True),
+    ("Filler", ["grain", "grain_size", "streak", "mottle", "glint"], True),
 ]
 LABELS = {
     "color": "Color", "roughness": "Roughness", "subsurface": "Subsurface",
     "line_width": "Line Width (mm)", "perimeters": "Perimeters",
     "skin_angle": "Top Infill Angle (°)", "relief": "Relief Strength",
     "layer_jitter": "Layer Jitter", "road_jitter": "Line Jitter",
+    "grain": "Particles", "grain_size": "Particle Size (mm)", "streak": "Fibre Streaks",
+    "mottle": "Tone Variation", "glint": "Glints",
 }
 HELP = {
     "layer_height": "Thickness of one printed layer, as set in your slicer (typ. 0.1-0.3 mm). "
@@ -343,8 +346,12 @@ def _preset_op(kind, presets):
         if ng is None:
             self.report({"ERROR"}, "Slice an object first")
             return {"CANCELLED"}
+        old_file = any(k not in ng.nodes for k in presets[self.preset])
+        ng = core.settings_group(ng.name)  # files sliced before a setting existed lack it
         for k, v in presets[self.preset].items():
             core.setting_socket(ng, k).default_value = v
+        if old_file:
+            self.report({"INFO"}, "Slice again to apply the filler look to this material")
         return {"FINISHED"}
     items = [(k, k.replace("_", " ").title(), "") for k in presets]
     return type(f"FDMSF_OT_{kind}_preset", (bpy.types.Operator,), {
@@ -509,14 +516,22 @@ class FDMSF_PT_main(bpy.types.Panel):
             layout.prop(props, "diagnostic")
 
 
+def present_settings(ng, keys):
+    """The keys whose setting exists in this group; older files lack newer ones."""
+    return [k for k in keys if k in ng.nodes]
+
+
 def _settings_panel(title, keys, closed):
     def draw(self, context):
         layout = self.layout
         layout.use_property_split = True
         layout.use_property_decorate = False
         ng = active_settings(context)
-        for k in keys:
+        shown = present_settings(ng, keys)
+        for k in shown:
             layout.prop(core.setting_socket(ng, k), "default_value", text=LABELS[k])
+        if len(shown) < len(keys):  # sliced before these settings existed
+            layout.label(text="Slice again to enable", icon="INFO")
     return type(f"FDMSF_PT_{title.replace(' ', '_').lower()}", (bpy.types.Panel,), {
         "bl_space_type": "VIEW_3D", "bl_region_type": "UI", "bl_category": "FDM",
         "bl_parent_id": "FDMSF_PT_main", "bl_label": title,

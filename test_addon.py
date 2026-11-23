@@ -49,6 +49,33 @@ assert o2.modifiers[-1].name == "FDM Phong", "smooth mesh should get the Phong m
 A._check_dirty(); assert not A.STALE, A.STALE                 # material swap is not a mesh change
 assert bpy.ops.fdm_sf.filament_preset(preset="PETG") == {"FINISHED"}
 assert abs(core.setting_socket(g1, "roughness").default_value - 0.22) < 1e-6
+for _name, _vals in core.FILAMENT_PRESETS.items():            # every preset applies and reads back
+    assert bpy.ops.fdm_sf.filament_preset(preset=_name) == {"FINISHED"}
+    for _k, _v in _vals.items():
+        _got = core.setting_socket(g1, _k).default_value
+        assert core.np.allclose(list(_got) if isinstance(_v, tuple) else _got, _v, atol=1e-6), (_name, _k)
+# a file sliced before the filler settings existed: the panel draws, a preset upgrades the group
+for _k in core.FILLER:
+    g1.nodes.remove(g1.nodes[_k])
+    g1.interface.remove(next(i for i in g1.interface.items_tree if i.name == _k))
+
+
+class _Layout:
+    def __init__(self): self.props, self.labels = [], []
+    def prop(self, sock, *a, **k): self.props.append(k["text"])
+    def label(self, **k): self.labels.append(k["text"])
+
+
+class _Ctx: active_object = o1
+
+
+_panel = next(c for c in A.classes if c.__name__ == "FDMSF_PT_filler")
+_self = type("P", (), {"layout": _Layout()})()
+_panel.draw(_self, _Ctx)
+assert not _self.layout.props and _self.layout.labels == ["Slice again to enable"], _self.layout.__dict__
+assert bpy.ops.fdm_sf.filament_preset(preset="WOOD_FILL") == {"FINISHED"}
+assert abs(core.setting_socket(g1, "grain").default_value - core.FILAMENT_PRESETS["WOOD_FILL"]["grain"]) < 1e-6
+assert bpy.ops.fdm_sf.filament_preset(preset="PETG") == {"FINISHED"}
 assert bpy.ops.fdm_sf.make_unique() == {"FINISHED"}
 assert core.settings_of(core.fdm_material(o1)) is not core.settings_of(core.fdm_material(o2))
 # re-slice keeps the object's own group and does not pile up materials/images
