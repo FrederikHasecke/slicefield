@@ -7,6 +7,8 @@ section below as the GitHub release notes.
 ## [Unreleased]
 
 ### Added
+- Filament presets: Carbon Fibre, Translucent PETG, Wood Fill and TPU. Presets set
+  roughness and subsurface only, so Color stays as set.
 - **Field Storage** option (*Set before slicing*). The default, *Packed in .blend*,
   keeps the field textures inside the .blend, so the file can be shared or sent to a
   render farm as is, and unsaved files no longer lose their fields on restart.

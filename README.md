@@ -45,7 +45,7 @@ every object using it. The copy icon gives the active object its own copy:
 
 | Panel | Settings |
 |---|---|
-| (main) | Filament preset (PLA, Matte/Silk PLA, PETG, ABS), Diagnostic View (on/off) |
+| (main) | Filament preset (PLA, Matte/Silk PLA, PETG, ABS, Carbon Fibre, Translucent PETG, Wood Fill, TPU), Diagnostic View (on/off) |
 | Filament | Color, Roughness, Subsurface |
 | Lines | Line Width, Perimeters, Top Infill Angle (alternates +90° per layer) |
 | Surface | Relief Strength, Layer Jitter, Line Jitter |

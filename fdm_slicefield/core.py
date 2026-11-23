@@ -54,6 +54,10 @@ FILAMENT_PRESETS = {
     "SILK_PLA": dict(roughness=0.16, subsurface=0.02),
     "PETG": dict(roughness=0.22, subsurface=0.12),
     "ABS": dict(roughness=0.45, subsurface=0.03),
+    "CARBON_FIBRE": dict(roughness=0.58, subsurface=0.0),
+    "TRANSLUCENT_PETG": dict(roughness=0.14, subsurface=0.45),
+    "WOOD_FILL": dict(roughness=0.72, subsurface=0.02),
+    "TPU": dict(roughness=0.40, subsurface=0.08),
 }
 
 # Bead cross-sections: (peak-to-valley mm, profile exponent), scaled by "relief".
