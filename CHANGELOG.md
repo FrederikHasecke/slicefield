@@ -29,6 +29,18 @@ section below as the GitHub release notes.
   blend-relative paths.
 - Slicing again (also after renaming the object) no longer leaves orphaned field
   images behind.
+- EEVEE and the viewport showed perimeter lines in the wrong places on parts with more
+  than 2048 field blocks (e.g. a 150 mm cube): Blender uploaded the block index as half
+  floats. The index is now full precision; older files are fixed when opened.
+- Objects whose names differ only in punctuation (`Part.001`, `Part_001`) overwrote each
+  other's external field EXRs.
+- One object that cannot be sliced (no faces, linked from a library, too large) no longer
+  cancels the whole selection with a Python traceback: the others are sliced and the
+  failure is reported per object.
+- "Mesh changed: slice again" now also shows after reopening a file whose mesh was
+  edited after slicing.
+- Very large parts fail with a clear message instead of a field index wider than the
+  GPU texture limit.
 
 ## [0.2.0]
 
