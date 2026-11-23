@@ -13,12 +13,15 @@ GROUPS = [
     ("Filament", ["color", "roughness", "subsurface"], False),
     ("Lines", ["line_width", "perimeters", "skin_angle"], False),
     ("Surface", ["relief", "layer_jitter", "road_jitter"], True),
+    ("Filler", ["grain", "grain_size", "streak", "mottle", "glint"], True),
 ]
 LABELS = {
     "color": "Color", "roughness": "Roughness", "subsurface": "Subsurface",
     "line_width": "Line Width (mm)", "perimeters": "Perimeters",
     "skin_angle": "Top Infill Angle (°)", "relief": "Relief Strength",
     "layer_jitter": "Layer Jitter", "road_jitter": "Line Jitter",
+    "grain": "Particles", "grain_size": "Particle Size (mm)", "streak": "Fibre Streaks",
+    "mottle": "Tone Variation", "glint": "Glints",
 }
 HELP = {
     "layer_height": "Thickness of one printed layer, as set in your slicer (typ. 0.1-0.3 mm). "
@@ -317,6 +320,7 @@ def _preset_op(kind, presets):
         if ng is None:
             self.report({"ERROR"}, "Slice an object first")
             return {"CANCELLED"}
+        ng = core.settings_group(ng.name)  # files sliced before a setting existed lack it
         for k, v in presets[self.preset].items():
             core.setting_socket(ng, k).default_value = v
         return {"FINISHED"}

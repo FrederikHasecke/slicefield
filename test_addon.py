@@ -51,7 +51,8 @@ assert abs(core.setting_socket(g1, "roughness").default_value - 0.22) < 1e-6
 for _name, _vals in core.FILAMENT_PRESETS.items():            # every preset applies and reads back
     assert bpy.ops.fdm_sf.filament_preset(preset=_name) == {"FINISHED"}
     for _k, _v in _vals.items():
-        assert abs(core.setting_socket(g1, _k).default_value - _v) < 1e-6, (_name, _k)
+        _got = core.setting_socket(g1, _k).default_value
+        assert core.np.allclose(list(_got) if isinstance(_v, tuple) else _got, _v, atol=1e-6), (_name, _k)
 assert bpy.ops.fdm_sf.filament_preset(preset="PETG") == {"FINISHED"}
 assert bpy.ops.fdm_sf.make_unique() == {"FINISHED"}
 assert core.settings_of(core.fdm_material(o1)) is not core.settings_of(core.fdm_material(o2))

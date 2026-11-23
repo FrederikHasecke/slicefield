@@ -7,8 +7,15 @@ section below as the GitHub release notes.
 ## [Unreleased]
 
 ### Added
-- Filament presets: Carbon Fibre, Translucent PETG, Wood Fill and TPU. Presets set
-  roughness and subsurface only, so Color stays as set.
+- Filament presets: Carbon Fibre, Translucent PETG, Wood Fill and TPU. Translucent PETG
+  and TPU set roughness and subsurface only. Carbon Fibre and Wood Fill also set Color and
+  the new filler look below; every preset resets the filler look to off.
+- **Filler** settings (Filament-filled looks): Particles and Particle Size (fibre or
+  sawdust flecks), Fibre Streaks (fine lines along the extrusion, tinting and tilting the
+  normal), Tone Variation (low-frequency mottling) and Glints (sparse specular flecks).
+  All default to 0, which renders exactly as before at the same cost. Older files keep
+  their material until sliced again; the preset menu adds the settings to an older
+  settings group.
 - **Field Storage** option (*Set before slicing*). The default, *Packed in .blend*,
   keeps the field textures inside the .blend, so the file can be shared or sent to a
   render farm as is, and unsaved files no longer lose their fields on restart.

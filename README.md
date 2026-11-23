@@ -49,6 +49,7 @@ every object using it. The copy icon gives the active object its own copy:
 | Filament | Color, Roughness, Subsurface |
 | Lines | Line Width, Perimeters, Top Infill Angle (alternates +90° per layer) |
 | Surface | Relief Strength, Layer Jitter, Line Jitter |
+| Filler | Particles, Particle Size (mm), Fibre Streaks, Tone Variation, Glints (carbon fibre, wood fill) |
 
 Diagnostic View colours: red = riser/wall, green = perimeter on a tread, blue = atlas hit.
 

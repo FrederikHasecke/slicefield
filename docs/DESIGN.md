@@ -25,7 +25,15 @@
 4. **Variation:** per-layer wall relief (flow banding) and per-road tread relief come
    from white noise keyed on layer and road index (no smooth/fractal noise). Bed contact
    (`j=0`, facing down) is flat. Elevated undersides get deeper, rounder "bridge" roads.
-5. **Smooth shading:** the shader and the slicer both use the Phong-tessellated surface
+5. **Filler (carbon fibre, wood):** four cheap terms, each `amount × pattern` so amount 0
+   folds away in Cycles and plain filaments cost nothing. Particles: 3D Voronoi in print mm
+   (cell = Particle Size), a disc per cell with a random tone; a fixed share of them glint
+   (low roughness, random normal tilt). Fibre streaks: white noise keyed on (bead, line
+   across the bead at 0.03 mm pitch), so it is constant along the extrusion; it tints the
+   colour and roughness and tilts the bead normal. Tone variation: 3D Noise at 2 mm. This
+   is a judged look, not measured: printed CF-PLA is a matte dark speckle, not a woven
+   carbon pattern.
+6. **Smooth shading:** the shader and the slicer both use the Phong-tessellated surface
    (shape factor 0.75; per-corner data from the *FDM Phong* Geometry Nodes modifier), so
    layer lines and outlines on low-poly smooth meshes come out round.
 
