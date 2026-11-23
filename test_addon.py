@@ -16,15 +16,31 @@ bpy.context.object.name = "Plate"
 bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=8, location=(30, 0, 8))
 bpy.context.object.name = "Sphere"
 bpy.ops.object.shade_smooth()
+sph = bpy.context.object.data                                 # two user materials, kept by slicing
+red, blue = bpy.data.materials.new("Red"), bpy.data.materials.new("Blue")
+sph.materials.append(red); sph.materials.append(blue)
+for p in list(sph.polygons)[::2]: p.material_index = 1
+sslot = bpy.context.object.material_slots[1]                 # per-object override, restored by Remove
+sslot.link, sslot.material = "OBJECT", bpy.data.materials.new("Green")
+link = bpy.data.objects.new("PlateLink", bpy.data.objects["Plate"].data)  # linked duplicate
+link.location, link.rotation_euler.z = (0, 40, 0.6), 0.5
+sc.collection.objects.link(link)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(tempfile.mkdtemp(), "t.blend"))  # fields go next to it
-names = ["Plate", "Sphere"]
+names = ["Plate", "Sphere", "PlateLink"]
 bpy.ops.object.select_all(action="DESELECT")
 for n in names: bpy.data.objects[n].select_set(True)
 bpy.context.view_layer.objects.active = bpy.data.objects[names[0]]
 sc.fdm_sf.units = "MM"
 sc.fdm_sf.layer_height = 0.16
 assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
-o1, o2 = (bpy.data.objects[n] for n in names)
+o1, o2, o3 = (bpy.data.objects[n] for n in names)
+# linked duplicates get their own material + fields; the mesh keeps its own materials
+m1, m3 = core.fdm_material(o1), core.fdm_material(o3)
+assert m1 and m3 and m1 is not m3, (m1, m3)
+assert core.field_images(m1)["atlas"] is not core.field_images(m3)["atlas"]
+assert list(o1.data.materials) == [None], list(o1.data.materials)
+assert list(o2.data.materials) == [red, blue], list(o2.data.materials)
+assert [s.material for s in o2.material_slots] == [core.fdm_material(o2)] * 2
 g1, g2 = (core.settings_of(core.fdm_material(o)) for o in (o1, o2))
 assert g1 is g2, "selection should share one settings group"
 assert o1["fdm_sf"]["h"] == 0.16 and o1["fdm_sf"]["mm_per_unit"] == 1.0
@@ -65,9 +81,59 @@ bpy.ops.wm.open_mainfile(filepath=bpy.data.filepath)
 o1, o2 = (bpy.data.objects[n] for n in ("Plate2", "Sphere"))
 after = {k: sum(i.pixels[:]) for k, i in core.field_images(core.fdm_material(o1)).items()}
 assert before == after and all(before.values()), (before, after)
+# Remove restores the mesh's own materials; shared FDM data goes with the last user
+o3 = bpy.data.objects["PlateLink"]
+red, blue, green = (bpy.data.materials[n] for n in ("Red", "Blue", "Green"))  # file was reloaded
+for o in bpy.data.objects: o.select_set(o.name in ("Sphere", "PlateLink"))
+gone = [core.fdm_material(o2).name, core.fdm_material(o3).name]
+gone_imgs = [i.name for i in core.field_images(core.fdm_material(o3)).values()]
+assert bpy.ops.fdm_sf.remove() == {"FINISHED"}
+assert [(s.link, s.material) for s in o2.material_slots] == [("DATA", red), ("OBJECT", green)]
+assert not any(k in o2 for k in ("fdm_sf_links", "fdm_sf_mats"))
+assert all(core.phong_modifier(o) is None and "fdm_sf" not in o for o in (o2, o3))
+assert not any(n in bpy.data.materials for n in gone), gone
+assert not any(n in bpy.data.images for n in gone_imgs), gone_imgs
+assert list(o1.data.materials) == [None] and core.fdm_material(o1)  # Plate2 still uses the slot
+for o in bpy.data.objects: o.select_set(o is o1)
+assert bpy.ops.fdm_sf.remove() == {"FINISHED"}
+assert len(o1.data.materials) == 0 and not any(m.get("fdm_sf") for m in bpy.data.materials)
+# re-slice the sphere for the staleness checks below
+for o in bpy.data.objects: o.select_set(o is o2)
+bpy.context.view_layer.objects.active = o2
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 # moving is fine, editing geometry is stale
 o2.location.x += 0.01; bpy.context.view_layer.update(); A._check_dirty(); assert o2.name not in A.STALE
 o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()
 assert o2.name in A.STALE, "geometry edit not detected"
+# 0.2.0 files: the FDM material sat on a mesh shared by linked duplicates. Migrating or
+# removing one duplicate must not change what the others show.
+bpy.ops.mesh.primitive_cube_add(size=10, location=(0, -40, 5))
+la = bpy.context.object; la.name = "LegA"
+lb = bpy.data.objects.new("LegB", la.data); lb.location.x = 20; bpy.context.scene.collection.objects.link(lb)
+core.apply_to(la, h=0.2, mm_per_unit=1.0)
+legacy = core.fdm_material(la)                                # fake the 0.2.0 layout
+la.material_slots[0].material = None; la.material_slots[0].link = "DATA"
+la.data.materials[0] = legacy
+for o in (la, lb):
+    o["fdm_sf"] = dict(la["fdm_sf"])
+    for k in ("fdm_sf_links", "fdm_sf_mats"):
+        if k in o: del o[k]
+assert core.fdm_material(lb) is legacy
+core.apply_to(lb, h=0.2, mm_per_unit=1.0)                     # migrate via LegB
+assert core.fdm_material(la) is legacy and la.material_slots[0].link == "OBJECT"
+assert core.fdm_material(lb) not in (None, legacy) and la.data.materials[0] is None
+core.remove_from(la)
+assert core.fdm_material(la) is None and core.fdm_material(lb)
+la.material_slots[0].link = "DATA"; la.data.materials[0] = core.fdm_material(lb)  # legacy again
+core.remove_from(la)                                          # remove's legacy branch
+assert core.fdm_material(lb) and lb.material_slots[0].link == "OBJECT"
+# a material put into the added slot after slicing survives Remove
+bpy.ops.mesh.primitive_cube_add(size=10, location=(0, -80, 5))
+solo = bpy.context.object; solo.name = "Solo"
+core.apply_to(solo, h=0.2, mm_per_unit=1.0)
+paint = bpy.data.materials.new("Paint")
+solo.material_slots[0].material = paint                       # object-linked, replaces FDM
+core.remove_from(solo)
+assert [(s.link, s.material) for s in solo.material_slots] == [("OBJECT", paint)]
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()

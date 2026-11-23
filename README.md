@@ -26,7 +26,12 @@ The zip bundles shapely; numpy ships with Blender. There is no Windows-ARM build
 The field textures are packed into the `.blend` by default, so the file can be shared or
 sent to a render farm as is. Set *Storage* to *External EXR Files* to write them to
 `//slicefield_fields/<blend>_<object>_{atlas,index}.exr` instead (smaller `.blend`; save the
-file first). Moving or rotating afterwards is
+file first).
+
+Slicing does not touch the mesh's own materials: the FDM material is linked to the *object*
+in every material slot, so linked duplicates (Alt+D) each get their own print orientation, and
+the **×** next to the object's slice info (*Remove FDM Material*) brings the original materials
+back. Moving or rotating afterwards is
 fine: the pattern is frozen to the object. After a geometry or modifier edit the panel shows
 "Mesh changed: slice again" (mesh-hash check, about 1 s after edits stop).
 
