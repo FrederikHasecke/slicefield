@@ -180,6 +180,16 @@ assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 assert (sub.levels, sub.render_levels, sub.show_viewport) == (0, 2, True), "viewport settings changed"
 assert len(core.mesh_arrays(o3)[0]) > 8, "sliced the viewport mesh, not the render one"
 A._dirty.add(o3.name); A._check_dirty(); assert o3.name not in A.STALE, "render-level slice reads as stale"
+# applying the render levels must not re-queue the object (feedback loop in _check_dirty)
+calls, orig = [0], core.mesh_arrays
+def counted(*a, **k):
+    calls[0] += 1
+    assert calls[0] < 10, "staleness check re-queues itself"
+    return orig(*a, **k)
+core.mesh_arrays = counted
+o3.data.vertices[0].co.z += 0.002; o3.data.update(); bpy.context.view_layer.update(); A._check_dirty()
+core.mesh_arrays = orig
+assert calls[0] == 1 and o3.name in A.STALE and not A._dirty, (calls, A.STALE, A._dirty)
 # the modal operator's job: fields on a worker thread, Esc, one bad object among good ones
 import time
 def run(job):

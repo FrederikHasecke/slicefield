@@ -736,24 +736,40 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
     return mat
 
 
+SWAPPING = False   # set while render settings are applied; the depsgraph handler ignores it
+
+
 @contextlib.contextmanager
 def render_modifier_settings(obj):
     """Apply each modifier's render settings (visibility, Subdivision / Multires levels)
     for the duration of the block. Python cannot get a render-mode depsgraph, and the
-    viewport one would slice a different surface than Cycles renders."""
+    viewport one would slice a different surface than Cycles renders. Only settings that
+    differ are touched; the edits (and their restore) are evaluated inside the block so
+    the add-on's depsgraph handler does not read them as a geometry edit."""
+    global SWAPPING
+    import bpy
     saved = []
     for m in obj.modifiers:
-        saved.append((m, m.show_viewport, getattr(m, "levels", None)))
-        m.show_viewport = m.show_render
-        if hasattr(m, "render_levels") and hasattr(m, "levels"):
-            m.levels = m.render_levels
+        want_levels = m.render_levels if hasattr(m, "render_levels") and hasattr(m, "levels") else None
+        if m.show_viewport != m.show_render or (want_levels is not None and m.levels != want_levels):
+            saved.append((m, m.show_viewport, getattr(m, "levels", None)))
+    if not saved:
+        yield
+        return
+    SWAPPING = True
     try:
+        for m, _, _ in saved:
+            m.show_viewport = m.show_render
+            if hasattr(m, "render_levels") and hasattr(m, "levels"):
+                m.levels = m.render_levels
         yield
     finally:
         for m, show, levels in saved:
             m.show_viewport = show
             if levels is not None:
                 m.levels = levels
+        bpy.context.evaluated_depsgraph_get()
+        SWAPPING = False
 
 
 def mesh_arrays(obj, geometry_only=False):
