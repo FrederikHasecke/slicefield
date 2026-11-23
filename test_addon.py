@@ -105,6 +105,21 @@ assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 o2.location.x += 0.01; bpy.context.view_layer.update(); A._check_dirty(); assert o2.name not in A.STALE
 o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()
 assert o2.name in A.STALE, "geometry edit not detected"
+# animation is not an edit: a shape key keyed over frames deforms the mesh, but a frame
+# change must neither queue the object nor flag it
+A.STALE.clear(); A._dirty.clear()
+o2.shape_key_add(name="Basis"); sk = o2.shape_key_add(name="Bulge")
+for v, d in zip(sk.data, o2.data.vertices): v.co = d.co * 1.1
+sk.value = 0.0; sk.keyframe_insert("value", frame=1)
+sk.value = 1.0; sk.keyframe_insert("value", frame=10)
+bpy.context.scene.frame_current = 1; bpy.context.view_layer.update(); A._dirty.clear()
+bpy.context.scene.frame_current = 10; bpy.context.view_layer.update()  # frame_set() skips the handler in -b
+assert not A._dirty, f"frame change queued {A._dirty}"
+A._check_dirty(); assert o2.name not in A.STALE, "animation flagged stale"
+bpy.context.scene.frame_current = 1; bpy.context.view_layer.update()
+o2.shape_key_clear(); o2.animation_data_clear(); A.STALE.clear(); A._dirty.clear()
+o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()
+assert o2.name in A.STALE, "geometry edit not detected"
 # the modal operator's job: fields on a worker thread, Esc, one bad object among good ones
 import time
 def run(job):

@@ -541,7 +541,9 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit)
     return mat
 
 
-def mesh_arrays(obj):
+def mesh_arrays(obj, geometry_only=False):
+    """Evaluated (co, tri, loops-per-tri, corner normals); geometry_only returns just
+    (co, tri), which is all geometry_hash needs and about 2x cheaper."""
     import bpy
     deps = bpy.context.evaluated_depsgraph_get()
     ev = obj.evaluated_get(deps)
@@ -551,6 +553,9 @@ def mesh_arrays(obj):
     me.vertices.foreach_get("co", co)
     tri = np.empty(len(me.loop_triangles) * 3, np.int64)
     me.loop_triangles.foreach_get("vertices", tri)
+    if geometry_only:
+        ev.to_mesh_clear()
+        return co.reshape(-1, 3), tri.reshape(-1, 3)
     tl = np.empty(len(me.loop_triangles) * 3, np.int64)
     me.loop_triangles.foreach_get("loops", tl)
     cn = np.empty(len(me.loops) * 3)
@@ -918,7 +923,7 @@ def is_stale(obj):
     info = obj.get("fdm_sf")
     if not info:
         return False
-    co, tri = mesh_arrays(obj)[:2]
+    co, tri = mesh_arrays(obj, geometry_only=True)
     return geometry_hash(co, tri) != info["hash"]
 
 

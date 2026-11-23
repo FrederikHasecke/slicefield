@@ -29,6 +29,7 @@ HELP = {
 }
 
 _dirty, STALE = set(), set()
+_frames = {}  # scene name -> last frame seen by _on_depsgraph
 
 
 def active_settings(context):
@@ -58,6 +59,12 @@ def _check_dirty():
 
 @persistent
 def _on_depsgraph(scene, depsgraph):
+    # A frame change (playback, scrubbing, animation render) re-evaluates deformed
+    # meshes every frame; that is animation, not an edit, so it is never checked.
+    frame = _frames.get(scene.name)
+    _frames[scene.name] = scene.frame_current
+    if (frame is not None and frame != scene.frame_current) or bpy.app.is_job_running("RENDER"):
+        return
     for u in depsgraph.updates:
         if u.is_updated_geometry and isinstance(u.id, bpy.types.Object) and u.id.get("fdm_sf"):
             _dirty.add(u.id.original.name)
@@ -69,6 +76,7 @@ def _on_depsgraph(scene, depsgraph):
 def _on_load(_):
     _dirty.clear()
     STALE.clear()
+    _frames.clear()
 
 
 def mm_per_unit(context):
