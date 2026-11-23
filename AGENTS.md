@@ -20,19 +20,28 @@
   `python3 tools/wheels.py vendor --python 3.13`. A git worktree has no `.vendor/`:
   link the main checkout's instead,
   `ln -s "$(git rev-parse --path-format=absolute --git-common-dir)/../.vendor" .vendor`.
-- Field maths without Blender: `pytest` (needs numpy, shapely, pytest; the vendored
-  shapely is cp313, so use a venv on another Python).
-- Field maths in Blender: `blender -b --factory-startup --python-exit-code 1 --python tools/slicefield.py -- --check`
-- Add-on: `blender -b --factory-startup --python-exit-code 1 --python test_addon.py`
-- Manifest: `blender --command extension validate fdm_slicefield`. `tools/wheels.py
-  download` rewrites its wheel list; CI fails when the committed one differs.
-- CI runs these on Blender 4.2 and 5.2; the local Blender is 5.2. A change to
-  Blender API use (nodes, materials, images, packing) is reported as checked on
-  5.2 only unless it ran on 4.2.
-- Use the cheapest check that could refute the claim: a numeric check of the
-  `core.py` function or `--check`, then `test_addon.py`, then one
-  `tools/render_tests.py` render of one object at low resolution and samples. Full
-  renders, multi-object scenes and gallery sheets only on request.
+- Run local checks through `tools/check.sh`: it caps threads, runs niced and takes
+  a machine-wide lock, so parallel sessions queue instead of loading every core.
+  Do not call `blender` or `pytest` bare for a check, and never add pytest-xdist or
+  thread counts scaled from the core count. (`SF_PYTHON=<venv python>` selects the
+  interpreter; the vendored shapely is cp313, so use a venv on another Python with
+  numpy, shapely and pytest.)
+  - `tools/check.sh core`: pytest, field maths without Blender.
+  - `tools/check.sh fast` (default): `core` plus `--check` in Blender.
+  - `tools/check.sh addon`: `fast` plus manifest validation and `test_addon.py`.
+  - `tools/check.sh run CMD...`: any other heavy job (a render) under the same cap.
+- Pick the smallest tier that could refute the claim, and run it once when the
+  change is finished, not after each edit:
+  - docs, comments, CI, tooling: no check, or `core` for a `tests/` change.
+  - `core.py` field maths: `core` while iterating, `fast` at the end.
+  - Blender API use (`__init__.py`, nodes, materials, images, packing): `addon` once.
+  - shader or look: one `tools/render_tests.py` render (`--cpu`, one object, low
+    resolution and samples) through `check.sh run`. Full renders, multi-object
+    scenes and gallery sheets only on request. A GPU render needs the user's go-ahead.
+- CI runs the full set on Blender 4.2 and 5.2; leave the matrix, the manifest wheel
+  list (`tools/wheels.py download` rewrites it; CI fails when the committed one
+  differs) and re-runs of an unchanged tier to CI. The local Blender is 5.2: a
+  Blender API change is reported as checked on 5.2 only.
 - Verify with real Blender and real slicing, not mocks. Never loosen a
   tolerance or assertion, or drop a case, to get a pass.
 
