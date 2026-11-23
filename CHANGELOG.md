@@ -46,6 +46,11 @@ section below as the GitHub release notes.
   and restored by *Remove*.
 
 ### Fixed
+- Slicing used the viewport modifier settings, so a Subdivision with Levels Viewport 1 and
+  Render 2 was sliced coarser than Cycles renders it. Slicing now evaluates the mesh with
+  each modifier's render settings (Levels Render, *Show in Render*) and restores the viewport
+  settings afterwards (the staleness check ignores these temporary edits). Objects sliced before this fix show as stale only if their viewport
+  and render settings differ; slice again to update.
 - Linked duplicates (Alt+D, shared mesh) shared one FDM material, so all of them showed
   the fields of whichever was sliced last. Each object now gets its own. In 0.2.0 files,
   slicing again or removing one duplicate leaves the others' material in place.

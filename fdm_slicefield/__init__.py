@@ -63,6 +63,8 @@ def _check_dirty():
 def _on_depsgraph(scene, depsgraph):
     # A frame change (playback, scrubbing, animation render) re-evaluates deformed
     # meshes every frame; that is animation, not an edit, so it is never checked.
+    if core.SWAPPING:   # render settings applied temporarily by core.mesh_arrays
+        return
     frame = _frames.get(scene.name)
     _frames[scene.name] = scene.frame_current
     if (frame is not None and frame != scene.frame_current) or bpy.app.is_job_running("RENDER"):
