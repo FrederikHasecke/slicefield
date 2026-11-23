@@ -36,12 +36,21 @@
    packed). Risers read it with one tap at `j_riser` and tilt their normal along the wall
    by the slope of a bump `H(1 − ρ²/R²)²` (R = 0.3 mm, H = 0.04 mm × 0.5–1.5 per layer),
    and round their bead by the same weight.
-6. **Reflection guard:** a tread's normal is straight up, so on a slope its mirror ray can dip
+6. **Filler (carbon fibre, wood):** four cheap terms, each `amount × pattern` so amount 0
+   folds away in Cycles and plain filaments cost nothing. Particles: 3D Voronoi in print mm
+   (cell = Particle Size), a disc per cell with a random tone; a fixed share of them glint
+   (low roughness, random normal tilt). Fibre streaks: white noise keyed on (bead, line
+   across the bead at 0.03 mm pitch), so it is constant along the extrusion; it tints the
+   colour and roughness and tilts the bead normal. Tone variation: 3D Noise (4 mm) sampled on the bead centreline and offset per layer and
+   road, so it changes only along the extrusion, never across it. This
+   is a judged look, not measured: printed CF-PLA is a matte dark speckle, not a woven
+   carbon pattern.
+7. **Reflection guard:** a tread's normal is straight up, so on a slope its mirror ray can dip
    below the surface. Cycles then bends the normal per facet of the render mesh (zigzag
    highlights on coarse smooth meshes). The shader does the same against the smooth surface
    normal: `w = smoothstep(1 − R·n_s / 0.25)`, normal = normalize(mix(n, n_s, w)), with
    `R = 2(n·V)n − V`. It depends on the smooth normal only, so coarse and dense meshes match.
-7. **Smooth shading:** the shader and the slicer both use the Phong-tessellated surface
+8. **Smooth shading:** the shader and the slicer both use the Phong-tessellated surface
    (shape factor 0.75; per-corner data from the *FDM Phong* Geometry Nodes modifier), so
    layer lines and outlines on low-poly smooth meshes come out round.
 

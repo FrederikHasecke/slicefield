@@ -10,6 +10,16 @@ high-poly (1M-triangle Suzanne) and real CAD parts all work.
 
 More renders: [docs/images/gallery.jpg](docs/images/gallery.jpg).
 
+Filament presets on one print, and the Carbon Fibre and Wood Fill filler look up close
+(Silk, Translucent PETG and TPU colours are set by hand; only Carbon Fibre and Wood Fill
+presets change Color):
+
+![Filament presets: PLA, Silk PLA, Translucent PETG, TPU, Carbon Fibre, Wood Fill](docs/images/filaments.jpg)
+
+Seam placement (macro on top, Diagnostic View below with the seam in yellow):
+
+![Seam placement: Rear, Aligned, Random](docs/images/seam.jpg)
+
 ## Install
 
 Blender 4.2 or newer. Download the zip for your platform from the releases
@@ -51,10 +61,11 @@ every object using it. The copy icon gives the active object its own copy:
 
 | Panel | Settings |
 |---|---|
-| (main) | Filament preset (PLA, Matte/Silk PLA, PETG, ABS), Diagnostic View (on/off) |
+| (main) | Filament preset (PLA, Matte/Silk PLA, PETG, ABS, Carbon Fibre, Translucent PETG, Wood Fill, TPU), Diagnostic View (on/off) |
 | Filament | Color, Roughness, Subsurface |
 | Lines | Line Width, Perimeters, Top Infill Angle (alternates +90° per layer) |
 | Surface | Relief Strength, Layer Jitter, Line Jitter |
+| Filler | Particles, Particle Size (mm), Fibre Streaks, Tone Variation (along each bead), Glints (carbon fibre, wood fill) |
 
 Diagnostic View colours: red = riser/wall, yellow = seam, green = perimeter on a tread, blue = atlas hit.
 

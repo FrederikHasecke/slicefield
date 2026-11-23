@@ -10,6 +10,7 @@ Slicing inputs (layer height, field resolution) are baked per object; every
 look parameter lives in a shared "FDM SliceField Settings" node group and is
 live-editable.
 """
+import contextlib
 import hashlib
 import math
 import os
@@ -46,15 +47,35 @@ SETTINGS = {
     "relief": 1.0,
     "layer_jitter": 0.25,
     "road_jitter": 0.30,
+    "grain": 0.0,
+    "grain_size": 0.06,
+    "streak": 0.0,
+    "mottle": 0.0,
+    "glint": 0.0,
     "diagnostic": 0.0,
 }
+# Filler look (carbon fibre, wood): all amounts 0 = plain plastic.
+FILLER = ("grain", "grain_size", "streak", "mottle", "glint")
+
+def _preset(**kw):
+    """A preset also clears the filler look, so leaving Wood Fill gives plain plastic."""
+    return {**{k: SETTINGS[k] for k in FILLER}, **kw}
+
 
 FILAMENT_PRESETS = {
-    "PLA": dict(roughness=0.34, subsurface=0.05),
-    "MATTE_PLA": dict(roughness=0.62, subsurface=0.03),
-    "SILK_PLA": dict(roughness=0.16, subsurface=0.02),
-    "PETG": dict(roughness=0.22, subsurface=0.12),
-    "ABS": dict(roughness=0.45, subsurface=0.03),
+    "PLA": _preset(roughness=0.34, subsurface=0.05),
+    "MATTE_PLA": _preset(roughness=0.62, subsurface=0.03),
+    "SILK_PLA": _preset(roughness=0.16, subsurface=0.02),
+    "PETG": _preset(roughness=0.22, subsurface=0.12),
+    "ABS": _preset(roughness=0.45, subsurface=0.03),
+    "TRANSLUCENT_PETG": _preset(roughness=0.14, subsurface=0.45),
+    "TPU": _preset(roughness=0.40, subsurface=0.08),
+    # Milled fibre: dark, matte, fine speckle, sparse glints off fibre ends.
+    "CARBON_FIBRE": _preset(color=(0.008, 0.008, 0.009, 1.0), roughness=0.62, subsurface=0.0,
+                            grain=0.5, grain_size=0.03, streak=0.5, glint=1.0),
+    # Sawdust: tan, rough; fibre streaks along the bead, particles, uneven tone.
+    "WOOD_FILL": _preset(color=(0.38, 0.19, 0.075, 1.0), roughness=0.78, subsurface=0.02,
+                         grain=0.6, grain_size=0.05, streak=1.0, mottle=0.5),
 }
 
 # Bead cross-sections: (peak-to-valley mm, profile exponent), scaled by "relief".
@@ -64,6 +85,14 @@ TOP_BEAD = (0.014, 3.0)
 BED_BEAD = (0.004, 8.0)  # squished onto the bed
 BRIDGE_BEAD = (0.045, 2.0)  # elevated undersides sag into round strands
 SUBSURFACE_MM = 0.6
+STREAK_PITCH = 0.03  # mm between fibre streaks across a bead
+STREAK_TILT = 0.12  # normal tilt of the strongest streak
+STREAK_TONE = 0.5  # colour swing of the strongest streak
+MOTTLE_MM = 4.0  # length of the tone variation along a bead
+MOTTLE_LAYER, MOTTLE_ROAD = 40.0, 13.0  # noise-space offsets that decorrelate layers and roads
+MOTTLE_GAIN = 3.0  # noise Fac is narrow around 0.5
+GLINT_TILT = 0.5  # normal tilt of a fibre-end glint
+GLINT_FRAC = 0.15  # share of particles that glint
 OCC_T = 0.25  # mirror-ray clearance (cos) below which a tread blends to the smooth normal
 
 # Seam: where each layer's loops start and end. Placement is chosen from the slice
@@ -505,6 +534,25 @@ class G:
         self.nt.links.new(n.outputs["Color"], sep.inputs[0])
         return S(self, sep.outputs[0], uv.d + 2)
 
+    def voronoi(self, v, scale):
+        """Particles: (distance to nearest cell point, [R, G, B] random per cell)."""
+        d = max(x.d for x in (v, scale) if isinstance(x, S)) + 1
+        n = self.node("ShaderNodeTexVoronoi", d, voronoi_dimensions="3D", feature="F1")
+        self.feed(n.inputs["Vector"], v)
+        self.feed(n.inputs["Scale"], scale)
+        sep = self.node("ShaderNodeSeparateColor", d + 1)
+        self.nt.links.new(n.outputs["Color"], sep.inputs[0])
+        return S(self, n.outputs["Distance"], d), [S(self, sep.outputs[i], d + 1) for i in range(3)]
+
+    def noise(self, v, scale):
+        d = v.d + 1
+        n = self.node("ShaderNodeTexNoise", d, noise_dimensions="3D")
+        n.inputs["Detail"].default_value = 2.0
+        n.inputs["Roughness"].default_value = 0.6
+        self.feed(n.inputs["Vector"], v)
+        n.inputs["Scale"].default_value = scale
+        return S(self, n.outputs["Fac"], d)
+
     def tex_channel(self, img, u, v, w_rgb, w_a):
         """Closest texel of a channel-packed image, one channel picked by one-hot
         weights: dot(rgb, w_rgb) + alpha * w_a."""
@@ -675,11 +723,30 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
         return g.m("SIGN", w) * g.pow(g.abs(w), e - 1.0) * (2.0 * e)
 
     wv, wu = 2.0 * v - 1.0, 2.0 * u - 1.0
-    t_tread = P["relief"] * depth * road_var / spacing * bead_slope(wv, expo)
+
+    # --- filler: fibre streaks along the bead, particles, tone, glints ---------
+    # sn is constant along a bead and changes across it: lines parallel to the extrusion.
+    sn = g.white(g.sel(is_riser, k, j_riser), g.floor(g.sel(is_riser, v * spacing, u * h) / STREAK_PITCH),
+                 g.sel(is_riser, 6.0, 5.0)) - 0.5
+    vdist, (vr, vg, vb) = g.voronoi(g.vec(x, y, z), g.m("DIVIDE", 1.0, P["grain_size"]))
+    fm = g.mn(g.mx(1.6 - vdist * 3.0, 0.0), 1.0)  # particle disc
+    glint_m = P["glint"] * ((vg < GLINT_FRAC) * fm)
+    # Tone varies along the extrusion only: sample at the bead centreline (tread: remove the
+    # across-road offset; wall: z is dropped) and shift the noise per layer and per road.
+    off = (v - 0.5) * spacing
+    mot = g.noise(g.vec(g.sel(is_riser, x - off * road_x, x), g.sel(is_riser, y - off * road_y, y),
+                        g.sel(is_riser, j_tread * MOTTLE_LAYER + k * MOTTLE_ROAD,
+                              j_riser * MOTTLE_LAYER)), 1.0 / MOTTLE_MM) - 0.5
+    # Every filler term is amount * pattern, so amount 0 folds away in Cycles.
+    tone = g.mx(1.0 + P["grain"] * ((vr - 0.5) * 2.0 * fm) + P["streak"] * (STREAK_TONE * 2.0 * sn)
+                + P["mottle"] * (MOTTLE_GAIN * mot), 0.0)
+    tilt_s = P["streak"] * (2.0 * STREAK_TILT * sn)
+
+    t_tread = P["relief"] * depth * road_var / spacing * bead_slope(wv, expo) + tilt_s
 
     # --- wall bead per riser: tilts up at its top, down at its bottom --------
     layer_var = 1.0 + (g.white(j_riser, 7.0, 0.0) - 0.5) * (2.0 * P["layer_jitter"])
-    t_riser = s * (P["relief"] * WALL_BEAD[0] / h) * layer_var * bead_slope(wu, WALL_BEAD[1])
+    t_riser = s * (P["relief"] * WALL_BEAD[0] / h) * layer_var * bead_slope(wu, WALL_BEAD[1]) + tilt_s
 
     # --- seam zit: bump of height H (1 - rho^2/R^2)^2 around this layer's seam --
     wall_x, wall_y, near_seam = hx, hy, 0.0
@@ -706,8 +773,9 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
         t_riser = t_riser * (1.0 + size * (1.0 / WALL_BEAD[0]) * wsum * wsum)  # rounder bead
         near_seam = wsum > 0.0
 
-    n_print = g.vec(g.sel(is_riser, t_tread * road_x, wall_x),
-                    g.sel(is_riser, t_tread * road_y, wall_y),
+    gl = glint_m * (2.0 * GLINT_TILT)
+    n_print = g.vec(g.sel(is_riser, t_tread * road_x, wall_x) + gl * (vb - 0.5),
+                    g.sel(is_riser, t_tread * road_y, wall_y) + gl * (vr - 0.5),
                     g.sel(is_riser, s, t_riser))
     # print frame -> object (normals transform by A^T) -> world
     n_obj = g.vec(*(g.dot(n_print, tuple(A[:, i])) for i in range(3)))
@@ -732,8 +800,10 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
     bsdf = g.node("ShaderNodeBsdfPrincipled", D + 1)
     nt.links.new(n_f.sock, bsdf.inputs["Normal"])
     valley = g.sel(is_riser, g.abs(wv), g.abs(wu))
-    g.feed(bsdf.inputs["Base Color"], P["color"])
-    g.feed(bsdf.inputs["Roughness"], P["roughness"] + 0.12 * g.pow(valley, 4.0))
+    g.feed(bsdf.inputs["Base Color"], g.vm("SCALE", P["color"], tone))
+    g.feed(bsdf.inputs["Roughness"],
+           (P["roughness"] + 0.12 * g.pow(valley, 4.0) + P["streak"] * (0.4 * sn))
+           * (1.0 - 0.85 * glint_m))
     g.feed(bsdf.inputs["Subsurface Weight"], P["subsurface"])
     bsdf.inputs["Subsurface Scale"].default_value = SUBSURFACE_MM / mm_per_unit
     bsdf.inputs["Subsurface Radius"].default_value = (1.0, 1.0, 1.0)
@@ -750,13 +820,54 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
     return mat
 
 
+SWAPPING = False   # set while render settings are applied; the depsgraph handler ignores it
+
+
+@contextlib.contextmanager
+def render_modifier_settings(obj):
+    """Apply each modifier's render settings (visibility, Subdivision / Multires levels)
+    for the duration of the block. Python cannot get a render-mode depsgraph, and the
+    viewport one would slice a different surface than Cycles renders. Only settings that
+    differ are touched; the edits (and their restore) are evaluated inside the block so
+    the add-on's depsgraph handler does not read them as a geometry edit."""
+    global SWAPPING
+    import bpy
+    saved = []
+    for m in obj.modifiers:
+        want_levels = m.render_levels if hasattr(m, "render_levels") and hasattr(m, "levels") else None
+        if m.show_viewport != m.show_render or (want_levels is not None and m.levels != want_levels):
+            saved.append((m, m.show_viewport, getattr(m, "levels", None)))
+    if not saved:
+        yield
+        return
+    SWAPPING = True
+    try:
+        for m, _, _ in saved:
+            m.show_viewport = m.show_render
+            if hasattr(m, "render_levels") and hasattr(m, "levels"):
+                m.levels = m.render_levels
+        yield
+    finally:
+        for m, show, levels in saved:
+            m.show_viewport = show
+            if levels is not None:
+                m.levels = levels
+        bpy.context.evaluated_depsgraph_get()
+        SWAPPING = False
+
+
 def mesh_arrays(obj, geometry_only=False):
     """Evaluated (co, tri, loops-per-tri, corner normals); geometry_only returns just
     (co, tri), which is all geometry_hash needs and about 2x cheaper."""
     import bpy
-    deps = bpy.context.evaluated_depsgraph_get()
-    ev = obj.evaluated_get(deps)
-    me = ev.to_mesh()
+    with render_modifier_settings(obj):
+        deps = bpy.context.evaluated_depsgraph_get()
+        ev = obj.evaluated_get(deps)
+        me = ev.to_mesh()
+        return _mesh_to_arrays(me, ev, geometry_only)
+
+
+def _mesh_to_arrays(me, ev, geometry_only):
     me.calc_loop_triangles()
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get("co", co)

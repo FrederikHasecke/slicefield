@@ -53,6 +53,33 @@ assert any(n.bl_idname == "ShaderNodeNewGeometry" for n in _nt.nodes), "reflecti
 A._check_dirty(); assert not A.STALE, A.STALE                 # material swap is not a mesh change
 assert bpy.ops.fdm_sf.filament_preset(preset="PETG") == {"FINISHED"}
 assert abs(core.setting_socket(g1, "roughness").default_value - 0.22) < 1e-6
+for _name, _vals in core.FILAMENT_PRESETS.items():            # every preset applies and reads back
+    assert bpy.ops.fdm_sf.filament_preset(preset=_name) == {"FINISHED"}
+    for _k, _v in _vals.items():
+        _got = core.setting_socket(g1, _k).default_value
+        assert core.np.allclose(list(_got) if isinstance(_v, tuple) else _got, _v, atol=1e-6), (_name, _k)
+# a file sliced before the filler settings existed: the panel draws, a preset upgrades the group
+for _k in core.FILLER:
+    g1.nodes.remove(g1.nodes[_k])
+    g1.interface.remove(next(i for i in g1.interface.items_tree if i.name == _k))
+
+
+class _Layout:
+    def __init__(self): self.props, self.labels = [], []
+    def prop(self, sock, *a, **k): self.props.append(k["text"])
+    def label(self, **k): self.labels.append(k["text"])
+
+
+class _Ctx: active_object = o1
+
+
+_panel = next(c for c in A.classes if c.__name__ == "FDMSF_PT_filler")
+_self = type("P", (), {"layout": _Layout()})()
+_panel.draw(_self, _Ctx)
+assert not _self.layout.props and _self.layout.labels == ["Slice again to enable"], _self.layout.__dict__
+assert bpy.ops.fdm_sf.filament_preset(preset="WOOD_FILL") == {"FINISHED"}
+assert abs(core.setting_socket(g1, "grain").default_value - core.FILAMENT_PRESETS["WOOD_FILL"]["grain"]) < 1e-6
+assert bpy.ops.fdm_sf.filament_preset(preset="PETG") == {"FINISHED"}
 assert bpy.ops.fdm_sf.make_unique() == {"FINISHED"}
 assert core.settings_of(core.fdm_material(o1)) is not core.settings_of(core.fdm_material(o2))
 # re-slice keeps the object's own group and does not pile up materials/images
@@ -175,6 +202,25 @@ try:
     raise AssertionError("slicing only a faceless mesh should fail")
 except RuntimeError as e:
     assert "no faces" in str(e), e
+# slicing follows the render modifier levels, and leaves the viewport settings alone
+bpy.ops.mesh.primitive_cube_add(size=0.04, location=(0.5, 0, 0))
+o3 = bpy.context.active_object
+sub = o3.modifiers.new("Sub", "SUBSURF"); sub.levels, sub.render_levels = 0, 2
+for o in bpy.data.objects: o.select_set(o is o3)
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
+assert (sub.levels, sub.render_levels, sub.show_viewport) == (0, 2, True), "viewport settings changed"
+assert len(core.mesh_arrays(o3)[0]) > 8, "sliced the viewport mesh, not the render one"
+A._dirty.add(o3.name); A._check_dirty(); assert o3.name not in A.STALE, "render-level slice reads as stale"
+# applying the render levels must not re-queue the object (feedback loop in _check_dirty)
+calls, orig = [0], core.mesh_arrays
+def counted(*a, **k):
+    calls[0] += 1
+    assert calls[0] < 10, "staleness check re-queues itself"
+    return orig(*a, **k)
+core.mesh_arrays = counted
+o3.data.vertices[0].co.z += 0.002; o3.data.update(); bpy.context.view_layer.update(); A._check_dirty()
+core.mesh_arrays = orig
+assert calls[0] == 1 and o3.name in A.STALE and not A._dirty, (calls, A.STALE, A._dirty)
 # the modal operator's job: fields on a worker thread, Esc, one bad object among good ones
 import time
 def run(job):

@@ -19,6 +19,15 @@ section below as the GitHub release notes.
   View shows it in yellow. Each slice adds a third field texture (`_seam.exr`, the index's
   size: as much memory again as the index, counted in the panel's MB). Objects sliced with an older version show no seam until sliced again.
   Python: `apply_to(obj, seam="REAR")`, `build_fields` now also returns the seam texture.
+- Filament presets: Carbon Fibre, Translucent PETG, Wood Fill and TPU. Translucent PETG
+  and TPU set roughness and subsurface only. Carbon Fibre and Wood Fill also set Color and
+  the new filler look below; every preset resets the filler look to off.
+- **Filler** settings (Filament-filled looks): Particles and Particle Size (fibre or
+  sawdust flecks), Fibre Streaks (fine lines along the extrusion, tinting and tilting the
+  normal), Tone Variation (varies along each bead, independent per layer and road) and Glints (sparse specular flecks).
+  All default to 0, which renders exactly as before at the same cost. Older files keep
+  their material until sliced again; the preset menu adds the settings to an older
+  settings group.
 - **Field Storage** option (*Set before slicing*). The default, *Packed in .blend*,
   keeps the field textures inside the .blend, so the file can be shared or sent to a
   render farm as is, and unsaved files no longer lose their fields on restart.
@@ -53,6 +62,11 @@ section below as the GitHub release notes.
   and restored by *Remove*.
 
 ### Fixed
+- Slicing used the viewport modifier settings, so a Subdivision with Levels Viewport 1 and
+  Render 2 was sliced coarser than Cycles renders it. Slicing now evaluates the mesh with
+  each modifier's render settings (Levels Render, *Show in Render*) and restores the viewport
+  settings afterwards (the staleness check ignores these temporary edits). Objects sliced before this fix show as stale only if their viewport
+  and render settings differ; slice again to update.
 - Linked duplicates (Alt+D, shared mesh) shared one FDM material, so all of them showed
   the fields of whichever was sliced last. Each object now gets its own. In 0.2.0 files,
   slicing again or removing one duplicate leaves the others' material in place.
