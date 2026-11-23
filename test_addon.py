@@ -105,6 +105,15 @@ assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 o2.location.x += 0.01; bpy.context.view_layer.update(); A._check_dirty(); assert o2.name not in A.STALE
 o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()
 assert o2.name in A.STALE, "geometry edit not detected"
+# slicing follows the render modifier levels, and leaves the viewport settings alone
+bpy.ops.mesh.primitive_cube_add(size=0.04, location=(0.5, 0, 0))
+o3 = bpy.context.active_object
+sub = o3.modifiers.new("Sub", "SUBSURF"); sub.levels, sub.render_levels = 0, 2
+for o in bpy.data.objects: o.select_set(o is o3)
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
+assert (sub.levels, sub.render_levels, sub.show_viewport) == (0, 2, True), "viewport settings changed"
+assert len(core.mesh_arrays(o3)[0]) > 8, "sliced the viewport mesh, not the render one"
+A._dirty.add(o3.name); A._check_dirty(); assert o3.name not in A.STALE, "render-level slice reads as stale"
 # the modal operator's job: fields on a worker thread, Esc, one bad object among good ones
 import time
 def run(job):

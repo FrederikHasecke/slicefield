@@ -10,6 +10,7 @@ Slicing inputs (layer height, field resolution) are baked per object; every
 look parameter lives in a shared "FDM SliceField Settings" node group and is
 live-editable.
 """
+import contextlib
 import hashlib
 import math
 import os
@@ -541,11 +542,37 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit)
     return mat
 
 
+@contextlib.contextmanager
+def render_modifier_settings(obj):
+    """Apply each modifier's render settings (visibility, Subdivision / Multires levels)
+    for the duration of the block. Python cannot get a render-mode depsgraph, and the
+    viewport one would slice a different surface than Cycles renders."""
+    saved = []
+    for m in obj.modifiers:
+        saved.append((m, m.show_viewport, getattr(m, "levels", None)))
+        m.show_viewport = m.show_render
+        if hasattr(m, "render_levels") and hasattr(m, "levels"):
+            m.levels = m.render_levels
+    try:
+        yield
+    finally:
+        for m, show, levels in saved:
+            m.show_viewport = show
+            if levels is not None:
+                m.levels = levels
+
+
 def mesh_arrays(obj):
+    """Arrays of the render-evaluated mesh (what Cycles renders)."""
     import bpy
-    deps = bpy.context.evaluated_depsgraph_get()
-    ev = obj.evaluated_get(deps)
-    me = ev.to_mesh()
+    with render_modifier_settings(obj):
+        deps = bpy.context.evaluated_depsgraph_get()
+        ev = obj.evaluated_get(deps)
+        me = ev.to_mesh()
+        return _mesh_to_arrays(me, ev)
+
+
+def _mesh_to_arrays(me, ev):
     me.calc_loop_triangles()
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get("co", co)
