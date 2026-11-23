@@ -9,8 +9,8 @@ section below as the GitHub release notes.
 ### Added
 - **Seam** (*Set before slicing*): *Rear*, *Aligned* (default) or *Random*, chosen per
   loop from the slice. Walls get a small zit at the seam, varying per layer; Diagnostic
-  View shows it in yellow. Each slice adds a third field texture (`_seam.exr`, about twice
-  the index size). Objects sliced with an older version show no seam until sliced again.
+  View shows it in yellow. Each slice adds a third field texture (`_seam.exr`, the index's
+  size: as much memory again as the index, counted in the panel's MB). Objects sliced with an older version show no seam until sliced again.
   Python: `apply_to(obj, seam="REAR")`, `build_fields` now also returns the seam texture.
 - **Field Storage** option (*Set before slicing*). The default, *Packed in .blend*,
   keeps the field textures inside the .blend, so the file can be shared or sent to a
@@ -27,6 +27,13 @@ section below as the GitHub release notes.
   `phong_points`, `self_check`), runnable without Blender and run in CI.
 
 ### Changed
+- **Field textures take a quarter of the memory.** Blender holds every float image as
+  RGBA float32, so the old 1-channel atlas wasted three of four channels. Four field
+  blocks now share each texel. A 150 mm cube: atlas 338 MB → 84 MB in RAM; Blender's
+  process memory after a render 551 → 291 MB (Cycles), 722 → 550 MB (EEVEE). Renders are
+  unchanged. Objects sliced before keep working; slice again to get the smaller format.
+- The panel shows the real memory of the field textures (it showed the half-float file
+  size, about 1/8 of the RAM used) and warns above 1 GB.
 - Dev scripts (`slicefield.py`, `render_tests.py`, `gallery.py`, `wheels.py`) moved to
   `tools/`; run them as `tools/<name>.py`.
 - Slicing no longer freezes Blender. The field computation runs on a worker thread while
@@ -48,6 +55,18 @@ section below as the GitHub release notes.
   blend-relative paths.
 - Slicing again (also after renaming the object) no longer leaves orphaned field
   images behind.
+- EEVEE and the viewport showed perimeter lines in the wrong places on parts with more
+  than 2048 field blocks (e.g. a 150 mm cube): Blender uploaded the block index as half
+  floats. The index is now full precision; older files are fixed when opened.
+- Objects whose names differ only in punctuation (`Part.001`, `Part_001`) overwrote each
+  other's external field EXRs.
+- One object that cannot be sliced (no faces, linked from a library, too large) no longer
+  cancels the whole selection with a Python traceback: the others are sliced and the
+  failure is reported per object.
+- "Mesh changed: slice again" now also shows after reopening a file whose mesh was
+  edited after slicing.
+- Very large parts fail with a clear message instead of a field index wider than the
+  GPU texture limit.
 
 ## [0.2.0]
 

@@ -31,7 +31,7 @@ class TestBuildFields:
         lay, atlas, index, _ = core.build_fields(P, tri, h=0.2)
         assert lay["nl"] == math.ceil((1.2 + core.Z_EPS) / 0.2) + 1
         assert lay["blocks"] > 0
-        assert (lay["aw"], lay["ah"]) == atlas.shape[::-1]
+        assert atlas.shape == (lay["ah"], lay["aw"], core.ATLAS_CH)  # four blocks per texel
         assert (lay["iw"], lay["ih"]) == index.shape[::-1]
         assert atlas.dtype == np.float32 and index.dtype == np.float32
         assert atlas.min() >= 0 and atlas.max() <= core.CLAMP

@@ -71,6 +71,11 @@ def _on_depsgraph(scene, depsgraph):
 def _on_load(_):
     _dirty.clear()
     STALE.clear()
+    core.fix_loaded_fields()
+    # The mesh may have been edited after slicing and saved like that: check once.
+    _dirty.update(o.name for o in bpy.data.objects if o.type == "MESH" and o.get("fdm_sf"))
+    if _dirty and not bpy.app.timers.is_registered(_check_dirty):
+        bpy.app.timers.register(_check_dirty, first_interval=1.0)
 
 
 def mm_per_unit(context):
@@ -385,6 +390,13 @@ class FDMSF_OT_remove(bpy.types.Operator):
         return {"FINISHED"}
 
 
+LARGE_FIELD_MB = 1000.0  # warn in the panel above this
+
+
+def _fmt_mb(mb):
+    return f"{mb / 1000:.1f} GB" if mb >= 1000 else f"{mb:.0f} MB"
+
+
 OVERSIZE_MM = 2000.0  # a part printing longer than this is almost certainly mm data
 
 
@@ -457,7 +469,17 @@ class FDMSF_PT_main(bpy.types.Panel):
             row = box.row()
             row.label(text=f"{obj.name}: {info['h']:.2f} mm layers", icon="CHECKMARK")
             row.operator("fdm_sf.remove", text="", icon="X", emboss=False)
-            box.label(text=f"{info['blocks']} blocks · {info['atlas_mb']} MB · {info['seconds']} s")
+            # RAM once loaded. Before 0.3 the atlas had one channel, so Blender's
+            # RGBA float32 copy took 8x the half-float size stored as atlas_mb.
+            mem = info.get("mem_mb", info.get("atlas_mb", 0.0) * 8)
+            box.label(text=f"{info['blocks']} blocks · {_fmt_mb(mem)} RAM · {info['seconds']} s")
+            if "mem_mb" not in info:
+                box.label(text="Older field format: slice again for 1/4 the memory", icon="INFO")
+            if mem > LARGE_FIELD_MB:
+                sub = box.column(align=True)
+                sub.alert = True
+                _wrap(sub, context, f"Large field ({_fmt_mb(mem)}). A coarser Resolution "
+                                    "uses less: memory grows with 1/resolution².")
             if obj.name in STALE:
                 box.alert = True
                 box.label(text="Mesh changed: slice again", icon="ERROR")

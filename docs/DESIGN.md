@@ -17,7 +17,11 @@
    STRtree. Unlike contour stitching, this has no failure mode on touching or degenerate contours.
 3. **Sparse per-layer atlas.** The distances are stored in 32×32 blocks at 0.08 mm, only
    where up- or down-facing triangles (`|n_z| ≥ 0.55`) can show a tread for that
-   layer. An index EXR maps (layer, block) to an atlas slot. The shader reads the index, then 4 nearest-texel
+   layer. An index EXR maps (layer, block) to an atlas slot. Blender holds every float
+   image as RGBA float32, so slot `s` is stored in channel `s % 4` of tile `s // 4`
+   (`CHANNEL_PACKED` alpha) instead of wasting three channels; the tiles form a
+   near-square texture. The index stays full precision on the GPU (half floats are exact
+   only up to 2048). The shader reads the index, then 4 nearest-texel
    atlas taps (manual bilinear + gradient for the perimeter direction, no mipmap seams in EEVEE),
    and falls back to the analytic slope distance `τ·h·a/√r` where no block exists.
    Bead patterns (perimeter iso-bands at Prusa spacing `w − h(1−π/4)`, 45°/135° skin
@@ -55,7 +59,7 @@ SliceField came out of three prototypes, tested on the 12 printed parts of the S
 | | Geometry | Per-vertex shader | **SliceField** |
 |---|---|---|---|
 | SO-101 parts accepted | 3 / 12 | 12 / 12 (mottled) | **12 / 12** |
-| Prep per part | 6–14 s + 4.9–14.8 GiB | seconds | 0.3–40 s, ≤ 20 Mtexel half-float |
+| Prep per part | 6–14 s + 4.9–14.8 GiB | seconds | 0.3–40 s, ≤ 20 M field texels (RGBA-packed) |
 | Mesh changed | baked copy, UVs | dense copy + attributes | **none** |
 | Slopes/terraces | stepped geometry | normal threshold 0.92 | exact riser/tread + contour loops |
 
