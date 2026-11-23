@@ -13,6 +13,10 @@ section below as the GitHub release notes.
   *External EXR Files* keeps the previous behaviour.
 - **Remove FDM Material** (× next to the slice info): restores the object's own materials
   and removes the FDM Phong modifier. Python: `remove_from(obj)`.
+- **Use 1 Unit = 1 mm** button in the oversize warning: when a selected mesh would print
+  over 2 m with *Scene Units* (typically an STL/3MF imported at scale 1), one click sets
+  *Model Units* to *1 Unit = 1 mm*. The warning now checks the whole selection, not only
+  the active object.
 - CI on Blender 4.2 LTS and 5.2 LTS; tagged versions build and publish the zips.
 
 ### Changed
