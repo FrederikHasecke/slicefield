@@ -16,6 +16,11 @@
 
 ## Checks
 
+- **README, gallery and any final or high-resolution image renders run on the GPU,
+  never the CPU** (a CPU render of one hero image takes hours at 2 threads; this has
+  gone wrong before). `tools/render_tests.py` picks the GPU by default; do not pass
+  `--cpu` for those. One GPU job at a time, through `tools/check.sh run`. CPU is for
+  small low-resolution checks only.
 - Once per checkout: `python3 tools/wheels.py download`, then
   `python3 tools/wheels.py vendor --python 3.13`. A git worktree has no `.vendor/`:
   link the main checkout's instead,
@@ -35,9 +40,10 @@
   - docs, comments, CI, tooling: no check, or `core` for a `tests/` change.
   - `core.py` field maths: `core` while iterating, `fast` at the end.
   - Blender API use (`__init__.py`, nodes, materials, images, packing): `addon` once.
-  - shader or look: one `tools/render_tests.py` render (`--cpu`, one object, low
-    resolution and samples) through `check.sh run`. Full renders, multi-object
-    scenes and gallery sheets only on request. A GPU render needs the user's go-ahead.
+  - shader or look: one `tools/render_tests.py` render (one object, low
+    resolution and samples) through `check.sh run`, on the GPU. Full renders,
+    multi-object scenes and gallery sheets only on request (README images are
+    requested work: GPU, see above).
 - CI runs the full set on Blender 4.2 and 5.2; leave the matrix, the manifest wheel
   list (`tools/wheels.py download` rewrites it; CI fails when the committed one
   differs) and re-runs of an unchanged tier to CI. The local Blender is 5.2: a
