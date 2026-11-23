@@ -64,6 +64,7 @@ TOP_BEAD = (0.014, 3.0)
 BED_BEAD = (0.004, 8.0)  # squished onto the bed
 BRIDGE_BEAD = (0.045, 2.0)  # elevated undersides sag into round strands
 SUBSURFACE_MM = 0.6
+OCC_T = 0.25  # mirror-ray clearance (cos) below which a tread blends to the smooth normal
 
 # Seam: where each layer's loops start and end. Placement is chosen from the slice
 # ("Set before slicing"); walls within SEAM_R of it get a zit of SEAM_ZIT peak height.
@@ -714,8 +715,22 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
     xf = g.node("ShaderNodeVectorTransform", D, vector_type="NORMAL",
                 convert_from="OBJECT", convert_to="WORLD")
     g.feed(xf.inputs[0], n_obj)
+    n_w = S(g, xf.outputs[0], D)
+    # Reflection guard. A tread normal points straight up, so on a slope its mirror ray can
+    # dip below the surface. Cycles then bends the normal per facet of the render mesh, which
+    # shows as triangles on coarse smooth meshes. Do the same against the smooth surface
+    # normal instead: where the ray gets within OCC_T of the surface, blend towards it.
+    xs = g.node("ShaderNodeVectorTransform", D, vector_type="NORMAL",
+                convert_from="OBJECT", convert_to="WORLD")
+    g.feed(xs.inputs[0], No)
+    ns_w = g.vm("NORMALIZE", S(g, xs.outputs[0], D))
+    V = S(g, g.node("ShaderNodeNewGeometry", D).outputs["Incoming"], D)
+    R = g.vm("SUBTRACT", g.vm("SCALE", n_w, 2.0 * g.dot(n_w, V)), V)
+    wg = g.mn(g.mx(1.0 - g.dot(R, ns_w) * (1.0 / OCC_T), 0.0), 1.0)
+    wg = wg * wg * (3.0 - 2.0 * wg)
+    n_f = g.vm("NORMALIZE", g.vm("ADD", g.vm("SCALE", n_w, 1.0 - wg), g.vm("SCALE", ns_w, wg)))
     bsdf = g.node("ShaderNodeBsdfPrincipled", D + 1)
-    nt.links.new(xf.outputs[0], bsdf.inputs["Normal"])
+    nt.links.new(n_f.sock, bsdf.inputs["Normal"])
     valley = g.sel(is_riser, g.abs(wv), g.abs(wu))
     g.feed(bsdf.inputs["Base Color"], P["color"])
     g.feed(bsdf.inputs["Roughness"], P["roughness"] + 0.12 * g.pow(valley, 4.0))

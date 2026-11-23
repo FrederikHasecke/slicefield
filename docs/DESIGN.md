@@ -36,7 +36,12 @@
    packed). Risers read it with one tap at `j_riser` and tilt their normal along the wall
    by the slope of a bump `H(1 − ρ²/R²)²` (R = 0.3 mm, H = 0.04 mm × 0.5–1.5 per layer),
    and round their bead by the same weight.
-6. **Smooth shading:** the shader and the slicer both use the Phong-tessellated surface
+6. **Reflection guard:** a tread's normal is straight up, so on a slope its mirror ray can dip
+   below the surface. Cycles then bends the normal per facet of the render mesh (zigzag
+   highlights on coarse smooth meshes). The shader does the same against the smooth surface
+   normal: `w = smoothstep(1 − R·n_s / 0.25)`, normal = normalize(mix(n, n_s, w)), with
+   `R = 2(n·V)n − V`. It depends on the smooth normal only, so coarse and dense meshes match.
+7. **Smooth shading:** the shader and the slicer both use the Phong-tessellated surface
    (shape factor 0.75; per-corner data from the *FDM Phong* Geometry Nodes modifier), so
    layer lines and outlines on low-poly smooth meshes come out round.
 
