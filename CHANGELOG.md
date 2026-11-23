@@ -6,6 +6,13 @@ section below as the GitHub release notes.
 
 ## [Unreleased]
 
+### Fixed
+- Triangle-shaped patches in the glossy highlights of coarse smooth meshes (a zigzag
+  boundary across slow slopes, vertical streaks at seam zits). A tread's mirror ray that
+  would dip below the surface is now blended to the smooth surface normal in the shader,
+  so Cycles no longer bends the normal per facet of the render mesh. Objects sliced with
+  an older version keep the old material until sliced again.
+
 ### Added
 - **Seam** (*Set before slicing*): *Rear*, *Aligned* (default) or *Random*, chosen per
   loop from the slice. Walls get a small zit at the seam, varying per layer; Diagnostic

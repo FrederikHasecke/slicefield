@@ -46,6 +46,10 @@ g1, g2 = (core.settings_of(core.fdm_material(o)) for o in (o1, o2))
 assert g1 is g2, "selection should share one settings group"
 assert o1["fdm_sf"]["h"] == 0.16 and o1["fdm_sf"]["mm_per_unit"] == 1.0
 assert o2.modifiers[-1].name == "FDM Phong", "smooth mesh should get the Phong modifier last"
+_nt = core.fdm_material(o1).node_tree
+_bsdf = next(n for n in _nt.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+assert _bsdf.inputs["Normal"].links[0].from_node.operation == "NORMALIZE", "reflection guard missing"
+assert any(n.bl_idname == "ShaderNodeNewGeometry" for n in _nt.nodes), "reflection guard needs Incoming"
 A._check_dirty(); assert not A.STALE, A.STALE                 # material swap is not a mesh change
 assert bpy.ops.fdm_sf.filament_preset(preset="PETG") == {"FINISHED"}
 assert abs(core.setting_socket(g1, "roughness").default_value - 0.22) < 1e-6
