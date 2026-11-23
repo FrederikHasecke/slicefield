@@ -65,20 +65,18 @@ sparse EXR atlas and sampled where treads exist; perimeters and infill come from
 
 ## Known gaps, in priority order
 
-1. **Bottom unverified:** bed-contact and bridge bead constants (`BED_BEAD`, `BRIDGE_BEAD`)
-   have not been judged in a render that shows the bottom.
-2. **Phong is C0:** layer lines on very coarse smooth meshes can kink slightly at triangle
+1. **Phong is C0:** layer lines on very coarse smooth meshes can kink slightly at triangle
    edges. The silhouette stays polygonal; add a Subdivision modifier for that.
-3. **No LOD.** Cycles supersampling averages the micro-normals correctly but needs samples.
+2. **No LOD.** Cycles supersampling averages the micro-normals correctly but needs samples.
    For animation or EEVEE, fade relief by pixel footprint (camera distance × pixel angle)
    and move the lost slope variance into anisotropic roughness.
-4. Bridge direction, ironing, gap-fill widths and turnaround blobs are approximations.
+3. Bridge direction, ironing, gap-fill widths and turnaround blobs are approximations.
    For exact toolpaths, replace the slicing step with segments parsed from real slicer G-code;
    the shader stays unchanged.
-5. **Seam:** each block (2.56 mm at the default resolution) stores the two seams nearest
+4. **Seam:** each block (2.56 mm at the default resolution) stores the two seams nearest
    it, so a third seam within that distance gets no zit. Aligned does not prefer concave
    corners the way slicers do; it takes the sharpest corner.
-6. Multi-part beds: each part is centred and grounded independently (min Z = 0).
+5. Multi-part beds: each part is centred and grounded independently (min Z = 0).
 
 ## Development
 
