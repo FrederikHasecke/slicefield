@@ -38,7 +38,13 @@ fine: the pattern is frozen to the object. After a geometry or modifier edit the
 "Mesh changed: slice again" (mesh-hash check, about 1 s after edits stop).
 
 **Set before slicing:** Model Units (*Scene Units*, or *1 Unit = 1 mm* for STLs imported at
-scale 1; the panel warns when a part would print over 2 m and offers a button to switch), Layer Height, Resolution, Storage.
+scale 1; the panel warns when a part would print over 2 m and offers a button to switch), Layer Height, Resolution,
+Seam, Storage.
+
+**Seam:** where each layer's loops start and end, with a small bulge (zit) on the wall there.
+*Rear* puts it at the back (+Y) of every loop, *Aligned* (default) lines it up from layer to
+layer in a sharp corner where the loop has one (else it starts at the rear), *Random* moves it
+on every layer.
 
 **Live settings** live in a shared node group, *FDM SliceField Settings*, so an edit updates
 every object using it. The copy icon gives the active object its own copy:
@@ -50,7 +56,7 @@ every object using it. The copy icon gives the active object its own copy:
 | Lines | Line Width, Perimeters, Top Infill Angle (alternates +90° per layer) |
 | Surface | Relief Strength, Layer Jitter, Line Jitter |
 
-Diagnostic View colours: red = riser/wall, green = perimeter on a tread, blue = atlas hit.
+Diagnostic View colours: red = riser/wall, yellow = seam, green = perimeter on a tread, blue = atlas hit.
 
 Smooth shading is honoured: slicing appends an **FDM Phong** Geometry Nodes modifier (last in
 the stack) that stores per-corner normal data, so layer lines on low-poly smooth meshes come
@@ -68,19 +74,20 @@ replaced, and an assessment of fluid simulation.
 
 ## Known gaps, in priority order
 
-1. **Seam**: there is no seam yet. Next step: a per-layer seam XY (rear/aligned, chosen from the slice)
-   in a small layer texture, with a zit bulge on walls within ~0.3 mm of it.
-2. **Bottom unverified:** bed-contact and bridge bead constants (`BED_BEAD`, `BRIDGE_BEAD`)
+1. **Bottom unverified:** bed-contact and bridge bead constants (`BED_BEAD`, `BRIDGE_BEAD`)
    have not been judged in a render that shows the bottom.
-3. **Phong is C0:** layer lines on very coarse smooth meshes can kink slightly at triangle
+2. **Phong is C0:** layer lines on very coarse smooth meshes can kink slightly at triangle
    edges. The silhouette stays polygonal; add a Subdivision modifier for that.
-4. **No LOD.** Cycles supersampling averages the micro-normals correctly but needs samples.
+3. **No LOD.** Cycles supersampling averages the micro-normals correctly but needs samples.
    For animation or EEVEE, fade relief by pixel footprint (camera distance × pixel angle)
    and move the lost slope variance into anisotropic roughness.
-5. Bridge direction, ironing, gap-fill widths and turnaround blobs are approximations.
+4. Bridge direction, ironing, gap-fill widths and turnaround blobs are approximations.
    For exact toolpaths, replace the slicing step with segments parsed from real slicer G-code
    (PrusaSlicer/Orca `;TYPE:` roles, Arachne widths, seams, bridges). The atlas would then
    store distance to the nearest *toolpath centreline*, and the shader stays unchanged.
+5. **Seam:** each block (2.56 mm at the default resolution) stores the two seams nearest
+   it, so a third seam within that distance gets no zit. Aligned does not prefer concave
+   corners the way slicers do; it takes the sharpest corner.
 6. Multi-part beds: each part is centred and grounded independently (min Z = 0).
 
 ## Development
@@ -134,7 +141,7 @@ mkdir -p dist && blender -b --command extension build --source-dir fdm_slicefiel
 ```
 
 Scripting: `import slicefield; slicefield.apply_to(obj, h=0.2)` (with `tools/` on `sys.path`). Headless:
-`blender -b file.blend --python tools/slicefield.py -- --objects A,B [--layer 0.16] [--mm] --save out.blend`.
+`blender -b file.blend --python tools/slicefield.py -- --objects A,B [--layer 0.16] [--mm] [--seam rear|aligned|random] --save out.blend`.
 Renders: `blender -b scene.blend --python tools/render_tests.py -- [--objects A,B] [--samples 64] [--res 900]
 [--macro "0.5,0.5;0.4,0.65"] [--diagnostic] [--out DIR]` (the scene is never saved), then
 `python3 tools/gallery.py sheet.png "out/renders/Suzanne_*.png"`.

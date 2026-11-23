@@ -64,6 +64,17 @@ BED_BEAD = (0.004, 8.0)  # squished onto the bed
 BRIDGE_BEAD = (0.045, 2.0)  # elevated undersides sag into round strands
 SUBSURFACE_MM = 0.6
 
+# Seam: where each layer's loops start and end. Placement is chosen from the slice
+# ("Set before slicing"); walls within SEAM_R of it get a zit of SEAM_ZIT peak height.
+SEAM_MODES = ("REAR", "ALIGNED", "RANDOM")
+SEAM = "ALIGNED"
+SEAM_R = 0.3  # mm
+SEAM_ZIT = 0.04  # mm, scaled by "relief"
+SEAM_MIN_LOOP = 1.0  # mm; shorter loops (slicing noise, tiny pins) get no seam
+SEAM_REACH = 2.0  # mm; Aligned follows the layer below's seam if it is this close
+SEAM_CORNER = math.radians(45)  # turns sharper than this count as corners for Aligned
+SEAM_NONE = 1000.0  # mm; offset stored for "no seam in this block"
+
 # Smooth-shaded meshes are treated as the curved surface their shading implies
 # (Phong tessellation), so layer lines and outlines are round, not faceted.
 PHONG = 0.75  # standard Phong tessellation shape factor
@@ -135,9 +146,126 @@ def mark_blocks(V, nl, x0, y0, nbx, nby, h, texel):
     return marks
 
 
-def build_fields(P, tri, h=LAYER_H, texel=TEXEL, progress=None):
-    """P: (v,3) print-mm vertices, tri: (t,3). Returns layout dict + atlas/index arrays
-    (bottom-up rows, i.e. row 0 is v=0 in Blender)."""
+def contour_loops(segs):
+    """Slice segments joined into polylines, closed where the mesh is. Endpoints are
+    rounded so neighbouring triangles' segments meet exactly; a loop that still does
+    not close comes out in pieces, each of which gets its own seam."""
+    q = np.round(segs, 5)
+    q = q[np.any(q[:, 0] != q[:, 1], axis=1)] if len(q) else q
+    if not len(q):
+        return []
+    merged = shapely.line_merge(shapely.multilinestrings(shapely.linestrings(q)))
+    return [p for p in shapely.get_parts(merged) if p.length >= SEAM_MIN_LOOP]
+
+
+def loop_corners(line):
+    """Vertices of a loop turning by more than SEAM_CORNER: (points (k,2), turn (k,))."""
+    c = shapely.get_coordinates(shapely.simplify(line, 0.02))
+    closed = len(c) > 3 and np.allclose(c[0], c[-1])
+    if closed:
+        c = c[:-1]
+        e = np.diff(np.vstack([c[-1:], c, c[:1]]), axis=0)
+    else:
+        e = np.diff(c, axis=0)
+    a = np.arctan2(e[:, 1], e[:, 0])
+    turn = np.abs((a[1:] - a[:-1] + math.pi) % (2 * math.pi) - math.pi)
+    pts = c if closed else c[1:-1]
+    sharp = turn > SEAM_CORNER
+    return pts[sharp], turn[sharp]
+
+
+def rear_point(line):
+    """Rearmost (max print Y) point; a flat back edge gives its middle."""
+    x0, _, x1, y1 = line.bounds
+    far = shapely.Point((x0 + x1) / 2, y1 + 10 * line.length + 1.0)
+    return line.interpolate(line.project(far))
+
+
+def layer_seams(loops, mode, prev, rng):
+    """One seam point per loop: (k,2). prev: the layer below's seams (Aligned follows
+    them, snapping to a corner close by; new loops start at their sharpest corner, or
+    at the rear if they have none)."""
+    out = []
+    for ln in loops:
+        if mode == "RANDOM":
+            p = ln.interpolate(rng.uniform(0, ln.length))
+        elif mode == "REAR":
+            p = rear_point(ln)
+        else:
+            cp, turn = loop_corners(ln)
+            p = None
+            if len(prev):
+                dist = shapely.distance(ln, shapely.points(prev))
+                i = int(np.argmin(dist))
+                if dist[i] < SEAM_REACH:
+                    p = ln.interpolate(ln.project(shapely.Point(prev[i])))
+                    if len(cp):
+                        dc = np.hypot(cp[:, 0] - p.x, cp[:, 1] - p.y)
+                        if dc.min() < 2 * SEAM_R:
+                            p = shapely.Point(cp[np.argmin(dc)])
+            if p is None and len(cp):  # sharpest corner; the rearmost of equally sharp ones
+                sharp = turn >= turn.max() - 0.1
+                p = shapely.Point(cp[sharp][np.argmax(cp[sharp][:, 1])])
+            if p is None:
+                p = rear_point(ln)
+        out.append((p.x, p.y))
+    return np.array(out, float).reshape(-1, 2)
+
+
+def build_seams(V, lay, mode=SEAM, progress=None):
+    """Seam texture, same layout as the index: per (layer, block) the offsets from the
+    block centre of the (up to) two seams nearest it within SEAM_R of the block, as RGBA
+    (x1, y1, x2, y2) mm; SEAM_NONE where there is none."""
+    h, nl, lx, nbx, nby = lay["h"], lay["nl"], lay["lx"], lay["nbx"], lay["nby"]
+    bs = BLOCK * lay["texel"]
+    img = np.full((lay["ih"], lay["iw"], 4), SEAM_NONE, np.float32)
+    order = np.argsort(V[:, :, 2].min(1))
+    Vs = V[order]
+    zmin, zmax = Vs[:, :, 2].min(1), Vs[:, :, 2].max(1)
+    prev = np.empty((0, 2))
+    for j in range(nl):
+        z = (j + 0.5) * h - Z_EPS  # the same plane the atlas is sliced at
+        k = np.searchsorted(zmin, z)
+        T = Vs[:k][zmax[:k] > z]
+        loops = contour_loops(slice_segments(T, z)) if len(T) else []
+        prev = layer_seams(loops, mode, prev, np.random.default_rng(j))
+        cells = {}
+        for p in prev:
+            b0 = np.floor((p - SEAM_R - (lay["x0"], lay["y0"])) / bs).astype(int)
+            b1 = np.floor((p + SEAM_R - (lay["x0"], lay["y0"])) / bs).astype(int)
+            for by in range(max(b0[1], 0), min(b1[1], nby - 1) + 1):
+                for bx in range(max(b0[0], 0), min(b1[0], nbx - 1) + 1):
+                    cells.setdefault((by, bx), []).append(p)
+        for (by, bx), ps in cells.items():
+            c = np.array([lay["x0"] + (bx + 0.5) * bs, lay["y0"] + (by + 0.5) * bs])
+            off = np.array(ps) - c
+            off = off[np.argsort(np.hypot(off[:, 0], off[:, 1]))[:2]]
+            img[(j // lx) * nby + by, (j % lx) * nbx + bx, :off.size] = off.ravel()
+        if progress:
+            progress((j + 1) / nl)
+    return img
+
+
+def seam_lookup(lay, seam, j, x, y):
+    """numpy mirror of the shader's seam lookup: distance (mm) from (x, y) to the
+    nearest seam of layer j stored in that point's block."""
+    bs = BLOCK * lay["texel"]
+    bx = np.clip(np.floor((x - lay["x0"]) / bs), 0, lay["nbx"] - 1)
+    by = np.clip(np.floor((y - lay["y0"]) / bs), 0, lay["nby"] - 1)
+    col = (np.mod(j, lay["lx"]) * lay["nbx"] + bx).astype(int)
+    row = (np.floor(j / lay["lx"]) * lay["nby"] + by).astype(int)
+    s = seam[row, col]
+    ex, ey = x - lay["x0"] - (bx + 0.5) * bs, y - lay["y0"] - (by + 0.5) * bs
+    return np.minimum(np.hypot(ex - s[..., 0], ey - s[..., 1]),
+                      np.hypot(ex - s[..., 2], ey - s[..., 3]))
+
+
+def build_fields(P, tri, h=LAYER_H, texel=TEXEL, seam=SEAM, progress=None):
+    """P: (v,3) print-mm vertices, tri: (t,3). Returns layout dict + atlas/index/seam
+    arrays (bottom-up rows, i.e. row 0 is v=0 in Blender). seam: placement, one of
+    SEAM_MODES."""
+    if seam not in SEAM_MODES:
+        raise ValueError(f"seam placement {seam!r}, expected one of {SEAM_MODES}")
     V = P[tri]
     lo, hi = P.min(0), P.max(0)
     bs = BLOCK * texel
@@ -177,7 +305,7 @@ def build_fields(P, tri, h=LAYER_H, texel=TEXEL, progress=None):
             r, c = divmod(int(s), sx_n)
             atlas[r * side:(r + 1) * side, c * side:(c + 1) * side] = d[k]
         if progress:
-            progress((li + 1) / len(layers))
+            progress((li + 1) / (len(layers) + nl))
 
     lx = int(math.ceil(nl / max(1, MAX_TEX // nby)))
     index = np.full((int(math.ceil(nl / lx)) * nby, lx * nbx), -1.0, np.float32)
@@ -186,7 +314,9 @@ def build_fields(P, tri, h=LAYER_H, texel=TEXEL, progress=None):
     lay = dict(h=h, texel=texel, x0=x0, y0=y0, nbx=nbx, nby=nby, nl=nl, lx=lx, sx=sx_n,
                iw=index.shape[1], ih=index.shape[0], aw=atlas.shape[1], ah=atlas.shape[0],
                blocks=len(slots))
-    return lay, atlas, index
+    done = len(layers) / (len(layers) + nl)
+    seams = build_seams(V, lay, seam, progress and (lambda f: progress(done + (1 - done) * f)))
+    return lay, atlas, index, seams
 
 
 def lookup(lay, atlas, index, j, x, y):
@@ -238,7 +368,7 @@ def self_check():
     P, tri = np.vstack([c1, c2]), np.vstack([f1, f2 + 8])
     rng = np.random.default_rng(101)
     for h, top_layer in ((0.20, 5), (0.12, 9)):
-        lay, atlas, index = build_fields(P, tri, h=h)
+        lay, atlas, index, _ = build_fields(P, tri, h=h)
         x, y = rng.uniform(-9.9, 9.9, 4000), rng.uniform(-7.9, 7.9, 4000)
         keep = (np.abs(x) > 2.05) | (np.abs(y) > 2.05)
         x, y = x[keep], y[keep]
@@ -363,6 +493,17 @@ class G:
         self.nt.links.new(n.outputs["Color"], sep.inputs[0])
         return S(self, sep.outputs[0], uv.d + 2)
 
+    def tex4(self, img, u, v):
+        """Nearest-texel RGBA tap (img alpha_mode CHANNEL_PACKED): [r, g, b, a]."""
+        uv = self.vec(u, v)
+        n = self.node("ShaderNodeTexImage", uv.d + 1, image=img, interpolation="Closest",
+                      extension="EXTEND")
+        self.feed(n.inputs["Vector"], uv)
+        sep = self.node("ShaderNodeSeparateColor", uv.d + 2)
+        self.nt.links.new(n.outputs["Color"], sep.inputs[0])
+        return [S(self, sep.outputs[i], uv.d + 2) for i in range(3)] + [
+            S(self, n.outputs["Alpha"], uv.d + 1)]
+
     def white(self, *xyz):
         v = self.vec(*xyz)
         n = self.node("ShaderNodeTexWhiteNoise", v.d + 1, noise_dimensions="3D")
@@ -403,8 +544,10 @@ def setting_socket(ng, key):
     return ng.nodes[key].outputs[0]
 
 
-def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit):
-    """A, b: object-space -> print-mm affine frozen at slice time.
+def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
+                   seam_img=None):
+    """A, b: object-space -> print-mm affine frozen at slice time. seam_img: the
+    build_seams texture (None: no seam).
 
     The printed surface normal is built analytically instead of with a Bump
     node: risers face horizontally along the smooth shading normal and treads
@@ -511,8 +654,33 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit)
     layer_var = 1.0 + (g.white(j_riser, 7.0, 0.0) - 0.5) * (2.0 * P["layer_jitter"])
     t_riser = s * (P["relief"] * WALL_BEAD[0] / h) * layer_var * bead_slope(wu, WALL_BEAD[1])
 
-    n_print = g.vec(g.sel(is_riser, t_tread * road_x, hx),
-                    g.sel(is_riser, t_tread * road_y, hy),
+    # --- seam zit: bump of height H (1 - rho^2/R^2)^2 around this layer's seam --
+    wall_x, wall_y, near_seam = hx, hy, 0.0
+    if seam_img is not None:
+        jr = g.mn(g.mx(j_riser, 0.0), lay["nl"] - 1.0)
+        col_r = g.mod(jr, lay["lx"]) * lay["nbx"] + bx
+        row_r = g.floor(jr / lay["lx"]) * lay["nby"] + by
+        sm = g.tex4(seam_img, (col_r + 0.5) / lay["iw"], (row_r + 0.5) / lay["ih"])
+        bs = BLOCK * texel
+        ex = x - (lay["x0"] + 0.5 * bs) - bx * bs
+        ey = y - (lay["y0"] + 0.5 * bs) - by * bs
+        tx, ty = -hy, hx  # along the wall
+        zw, ze = [], []
+        for i in (0, 2):
+            dx, dy = ex - sm[i], ey - sm[i + 1]
+            w = g.mx(1.0 - (dx * dx + dy * dy) * (1.0 / SEAM_R ** 2), 0.0)
+            zw.append(w)
+            ze.append(w * (dx * tx + dy * ty))
+        size = SEAM_ZIT * (0.5 + g.white(j_riser, 11.0, 0.0))  # blobs vary per layer
+        # surface normal tilts by -dZ/d(along wall) = 4 H w e / R^2
+        tilt = P["relief"] * size * (4.0 / SEAM_R ** 2) * (ze[0] + ze[1])
+        wall_x, wall_y = hx + tilt * tx, hy + tilt * ty
+        wsum = zw[0] + zw[1]
+        t_riser = t_riser * (1.0 + size * (1.0 / WALL_BEAD[0]) * wsum * wsum)  # rounder bead
+        near_seam = wsum > 0.0
+
+    n_print = g.vec(g.sel(is_riser, t_tread * road_x, wall_x),
+                    g.sel(is_riser, t_tread * road_y, wall_y),
                     g.sel(is_riser, s, t_riser))
     # print frame -> object (normals transform by A^T) -> world
     n_obj = g.vec(*(g.dot(n_print, tuple(A[:, i])) for i in range(3)))
@@ -529,9 +697,9 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit)
     bsdf.inputs["Subsurface Scale"].default_value = SUBSURFACE_MM / mm_per_unit
     bsdf.inputs["Subsurface Radius"].default_value = (1.0, 1.0, 1.0)
 
-    # Diagnostic: red = riser, green = perimeter tread, blue = atlas hit.
+    # Diagnostic: red = riser, green = perimeter tread, blue = atlas hit, yellow = seam.
     em = g.node("ShaderNodeEmission", D + 1)
-    g.feed(em.inputs["Color"], g.vec(is_riser, g.sel(is_riser, perim, 0.0), hit))
+    g.feed(em.inputs["Color"], g.vec(is_riser, g.sel(is_riser, perim, near_seam), hit))
     mix = g.node("ShaderNodeMixShader", D + 2)
     g.feed(mix.inputs["Fac"], P["diagnostic"])
     nt.links.new(bsdf.outputs[0], mix.inputs[1])
@@ -566,8 +734,9 @@ def geometry_hash(co, tri):
 
 def write_exr(path, arr, half):
     import OpenImageIO as oiio
-    a = np.ascontiguousarray(np.flipud(arr).astype(np.float32)[:, :, None])
-    spec = oiio.ImageSpec(a.shape[1], a.shape[0], 1, oiio.HALF if half else oiio.FLOAT)
+    a = np.flipud(arr).astype(np.float32)
+    a = np.ascontiguousarray(a if a.ndim == 3 else a[:, :, None])
+    spec = oiio.ImageSpec(a.shape[1], a.shape[0], a.shape[2], oiio.HALF if half else oiio.FLOAT)
     spec.attribute("compression", "zip")
     out = oiio.ImageOutput.create(path)
     out.open(path, spec)
@@ -575,7 +744,7 @@ def write_exr(path, arr, half):
     out.close()
 
 
-FIELD_KINDS = ("atlas", "index")
+FIELD_KINDS = ("atlas", "index", "seam")
 
 
 def field_paths(obj, out_dir):
@@ -607,6 +776,7 @@ def load_field_image(path, kind, pack):
     import bpy
     img = bpy.data.images.load(path, check_existing=False)
     img.colorspace_settings.name = "Non-Color"
+    img.alpha_mode = "CHANNEL_PACKED"  # seam: alpha is data, not coverage
     img["fdm_sf"] = kind
     if pack:
         img.pack()
@@ -846,9 +1016,10 @@ def settings_of(mat):
 # build_fields, which is pure numpy/shapely and can run on a worker thread. Send the
 # result back with finish_steps() to get the info dict. apply_to does it all in one go.
 def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
-                mm_per_unit=None, pack=None):
+                mm_per_unit=None, pack=None, seam=SEAM):
     """Slice obj and give it a slice-field material. mm_per_unit defaults to the
-    scene unit scale; pass 1.0 for millimetre data (unscaled STL).
+    scene unit scale; pass 1.0 for millimetre data (unscaled STL). seam: placement,
+    one of SEAM_MODES.
 
     pack (default: True unless out_dir is given) stores the field textures inside the
     .blend, so the file can be shared or sent to a render farm as is. Otherwise they are
@@ -868,17 +1039,19 @@ def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
     mm_per_unit = float(mm_per_unit or scene_mm_per_unit())
     t0 = time.time()
     A, b, P, tri, ghash = freeze(obj, mm_per_unit)
-    lay, atlas, index = yield P, tri, h, texel
+    lay, atlas, index, seams = yield P, tri, h, texel, seam
     paths = field_paths(obj, out_dir)
     write_exr(paths["atlas"], atlas, half=True)
     write_exr(paths["index"], index, half=False)
+    write_exr(paths["seam"], seams, half=True)
     imgs = {k: load_field_image(paths[k], k, pack) for k in FIELD_KINDS}
     old = fdm_material(obj)
     old_imgs = field_images(old)
     settings = settings or settings_of(old) or settings_group()
     settings_group(settings.name)  # add any settings missing from older files
     name = f"FDM_SliceField_{obj.name}"
-    mat = build_material(name, A, b, lay, imgs["atlas"], imgs["index"], settings, mm_per_unit)
+    mat = build_material(name, A, b, lay, imgs["atlas"], imgs["index"], settings, mm_per_unit,
+                         imgs["seam"])
     assign_material(obj, mat)
     # Drop the previous material and images unless another object still uses them
     # (a Shift+D copy shares its original's material until it is sliced itself).
@@ -887,9 +1060,9 @@ def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
     for k, img in imgs.items():
         img.name = os.path.basename(paths[k])
     info = dict(h=h, texel=texel, mm_per_unit=mm_per_unit, blocks=lay["blocks"], hash=ghash,
-                packed=pack,
+                packed=pack, seam=seam,
                 seconds=round(time.time() - t0, 2), tris=len(tri),
-                atlas_mb=round(atlas.size * 2 / 1e6, 1))
+                atlas_mb=round((atlas.size + seams.size) * 2 / 1e6, 1))
     mat["fdm_sf"] = True
     obj["fdm_sf"] = info
     print(f"SLICEFIELD {obj.name}: {info}")
@@ -906,10 +1079,10 @@ def finish_steps(steps, fields):
 
 
 def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=None,
-             mm_per_unit=None, pack=None):
+             mm_per_unit=None, pack=None, seam=SEAM):
     """Slice obj and give it a slice-field material (see apply_steps for the arguments).
     progress(f) is called with f in 0..1 while the fields are built."""
-    steps = apply_steps(obj, out_dir, h, texel, settings, mm_per_unit, pack)
+    steps = apply_steps(obj, out_dir, h, texel, settings, mm_per_unit, pack, seam)
     return finish_steps(steps, build_fields(*next(steps), progress=progress))
 
 
@@ -929,10 +1102,12 @@ def main(argv):
         return
     out_dir = argv[argv.index("--out") + 1] if "--out" in argv else None
     h = float(argv[argv.index("--layer") + 1]) if "--layer" in argv else LAYER_H
+    seam = argv[argv.index("--seam") + 1].upper() if "--seam" in argv else SEAM
     names = (argv[argv.index("--objects") + 1].split(",") if "--objects" in argv
              else [o.name for o in bpy.context.selected_objects if o.type == "MESH"])
     for n in names:
-        apply_to(bpy.data.objects[n], out_dir, h=h, mm_per_unit=1.0 if "--mm" in argv else None)
+        apply_to(bpy.data.objects[n], out_dir, h=h, mm_per_unit=1.0 if "--mm" in argv else None,
+                 seam=seam)
     if "--diagnostic" in argv:
         setting_socket(settings_group(), "diagnostic").default_value = 1.0
     if "--save" in argv:

@@ -5,6 +5,7 @@ Builds its own scene (a flat plate and a low-poly smooth sphere, in millimetres)
 saves it to a temp dir so the field EXRs have somewhere to go.
 """
 import os, sys, tempfile, bpy
+import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fdm_slicefield as A
 from fdm_slicefield import core
@@ -57,7 +58,15 @@ assert core.settings_of(core.fdm_material(o1)).name.endswith(o1.name)
 assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni), (nm, ni, len(bpy.data.materials), len(bpy.data.images))
 # field textures: packed by default, external EXRs named after .blend + object
 imgs = core.field_images(core.fdm_material(o1))
-assert set(imgs) == {"atlas", "index"} and all(i.packed_file for i in imgs.values()), imgs
+assert set(imgs) == {"atlas", "index", "seam"} and all(i.packed_file for i in imgs.values()), imgs
+seam = imgs["seam"]                                           # RGBA offsets, alpha is data
+assert seam.channels == 4 and seam.alpha_mode == "CHANNEL_PACKED" and o1["fdm_sf"]["seam"] == "ALIGNED"
+assert (seam.size[0], seam.size[1]) == tuple(imgs["index"].size)
+px = np.array(seam.pixels[:]).reshape(-1, 4)
+assert (px < core.SEAM_NONE).any(axis=1).sum() > 0, "no seam stored"
+sc.fdm_sf.seam = "REAR"
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"} and o1["fdm_sf"]["seam"] == "REAR"
+assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni)
 sc.fdm_sf.storage = "EXTERNAL"
 assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni)
