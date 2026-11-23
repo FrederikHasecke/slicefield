@@ -6,6 +6,11 @@ section below as the GitHub release notes.
 
 ## [Unreleased]
 
+### Changed
+- **Translucent PETG** now uses a new **Transmission** setting (Filament panel, default 0)
+  instead of subsurface alone, so light passes through thin walls and edges. Every preset
+  resets it. Objects sliced with an older version keep the old material until sliced again.
+
 ### Fixed
 - Triangle-shaped patches in the glossy highlights of coarse smooth meshes (a zigzag
   boundary across slow slopes, vertical streaks at seam zits). A tread's mirror ray that
