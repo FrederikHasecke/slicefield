@@ -58,6 +58,12 @@ assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni), (nm, ni, len
 # field textures: packed by default, external EXRs named after .blend + object
 imgs = core.field_images(core.fdm_material(o1))
 assert set(imgs) == {"atlas", "index"} and all(i.packed_file for i in imgs.values()), imgs
+# four field blocks per atlas texel (RGBA), index exact on the GPU, real memory reported
+assert imgs["atlas"].alpha_mode == "CHANNEL_PACKED" and imgs["atlas"].channels == 4
+assert not imgs["index"].use_half_precision, "index must be full precision right after slicing"
+w, h = imgs["atlas"].size
+assert w * h * core.ATLAS_CH >= o1["fdm_sf"]["blocks"] * (core.BLOCK + 2) ** 2
+assert o1["fdm_sf"]["mem_mb"] >= w * h * 16 / 1e6 - 0.1, dict(o1["fdm_sf"])
 sc.fdm_sf.storage = "EXTERNAL"
 assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni)
@@ -105,6 +111,42 @@ assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 o2.location.x += 0.01; bpy.context.view_layer.update(); A._check_dirty(); assert o2.name not in A.STALE
 o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()
 assert o2.name in A.STALE, "geometry edit not detected"
+# ...and still flagged after saving like that and reopening
+assert all(not i.use_half_precision for k, i in core.field_images(core.fdm_material(o2)).items()
+           if k == "index"), "index must be full precision (half floats break EEVEE lookups)"
+bpy.ops.wm.save_mainfile()
+bpy.ops.wm.open_mainfile(filepath=bpy.data.filepath)
+o2 = bpy.data.objects["Sphere"]
+A._check_dirty()
+assert o2.name in A.STALE, "edit saved after slicing not detected on reopen"
+# "Part.001" and "Part_001" clean to the same name: their external EXRs must differ
+sc = bpy.context.scene
+sc.fdm_sf.storage = "EXTERNAL"
+parts = []
+for n, x in (("Part.001", 0), ("Part_001", 30)):
+    bpy.ops.mesh.primitive_cube_add(size=10, location=(x, -40, 5))
+    bpy.context.object.name = n
+    parts.append(bpy.context.object)
+for o in bpy.data.objects: o.select_set(o in parts)
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
+pa, pb = (core.field_images(core.fdm_material(o))["atlas"].filepath for o in parts)
+assert pa != pb, (pa, pb)
+# a mesh without faces fails on its own; the rest of the selection is still sliced
+me = bpy.data.meshes.new("Edges")
+me.from_pydata([(0, 0, 0), (1, 0, 1)], [(0, 1)], [])
+edges = bpy.data.objects.new("Edges", me)
+sc.collection.objects.link(edges)
+for o in bpy.data.objects: o.select_set(o is edges or o is parts[0])
+parts[0]["fdm_sf"] = dict(parts[0]["fdm_sf"], seconds=-1.0)
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
+assert parts[0]["fdm_sf"]["seconds"] >= 0, "good object was not sliced"
+assert "fdm_sf" not in edges and core.phong_modifier(edges) is None
+for o in bpy.data.objects: o.select_set(o is edges)
+try:
+    bpy.ops.fdm_sf.slice()
+    raise AssertionError("slicing only a faceless mesh should fail")
+except RuntimeError as e:
+    assert "no faces" in str(e), e
 # slicing follows the render modifier levels, and leaves the viewport settings alone
 bpy.ops.mesh.primitive_cube_add(size=0.04, location=(0.5, 0, 0))
 o3 = bpy.context.active_object

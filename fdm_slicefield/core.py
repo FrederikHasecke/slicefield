@@ -33,6 +33,7 @@ BLOCK = 32  # texels per sparse block side
 CLAMP = 3.0  # mm; deeper than this a tread is plain skin (covers 6 perimeters)
 A_MIN = 0.55  # |n_z| below this the tread is < ~0.13 mm wide: analytic is exact enough
 MAX_TEX = 16384
+ATLAS_CH = 4  # field blocks per atlas tile, one per RGBA channel
 SETTINGS_GROUP = "FDM SliceField Settings"
 
 # Live look parameters: key -> default. Lengths in mm, angles in degrees.
@@ -149,13 +150,16 @@ def build_fields(P, tri, h=LAYER_H, texel=TEXEL, progress=None):
 
     marks = mark_blocks(V, nl, x0, y0, nbx, nby, h, texel)
     slots = np.argwhere(marks)  # (s, [j, by, bx]) sorted by layer
-    ns = max(len(slots), 1)
+    # Blender holds every float image as RGBA float32, so a 1-channel atlas would
+    # waste 3 of 4 channels: slot s lives in channel s % 4 of tile s // 4.
+    ng = max(int(math.ceil(len(slots) / ATLAS_CH)), 1)
     side = BLOCK + 2
-    sx_n = min(ns, MAX_TEX // side)
-    sy_n = int(math.ceil(ns / sx_n))
+    sx_n = min(int(math.ceil(math.sqrt(ng))), MAX_TEX // side)  # near-square texture
+    sy_n = int(math.ceil(ng / sx_n))
     if sy_n * side > MAX_TEX:
-        raise RuntimeError(f"atlas too large ({ns} blocks); use a coarser field resolution")
-    atlas = np.full((sy_n * side, sx_n * side), CLAMP, np.float32)
+        raise RuntimeError(f"atlas too large ({len(slots)} blocks); "
+                           "use a coarser field resolution")
+    atlas = np.full((sy_n * side, sx_n * side, ATLAS_CH), CLAMP, np.float32)
 
     i = np.arange(-1, BLOCK + 1) + 0.5
     layers = np.unique(slots[:, 0])
@@ -175,13 +179,17 @@ def build_fields(P, tri, h=LAYER_H, texel=TEXEL, progress=None):
             d[qi] = dist
         d = d.reshape(len(ids), side, side)
         for k, s in enumerate(ids):
-            r, c = divmod(int(s), sx_n)
-            atlas[r * side:(r + 1) * side, c * side:(c + 1) * side] = d[k]
+            tile, ch = divmod(int(s), ATLAS_CH)
+            r, c = divmod(tile, sx_n)
+            atlas[r * side:(r + 1) * side, c * side:(c + 1) * side, ch] = d[k]
         if progress:
             progress((li + 1) / len(layers))
 
     lx = int(math.ceil(nl / max(1, MAX_TEX // nby)))
     index = np.full((int(math.ceil(nl / lx)) * nby, lx * nbx), -1.0, np.float32)
+    if index.shape[1] > MAX_TEX:
+        raise RuntimeError(f"part too large for the field index ({nl} layers x {nby} "
+                           "block rows); use a coarser field resolution or layer height")
     for s, (j, by, bx) in enumerate(slots):
         index[(j // lx) * nby + by, (j % lx) * nbx + bx] = s
     lay = dict(h=h, texel=texel, x0=x0, y0=y0, nbx=nbx, nby=nby, nl=nl, lx=lx, sx=sx_n,
@@ -201,14 +209,17 @@ def lookup(lay, atlas, index, j, x, y):
     col = np.mod(j, lay["lx"]) * lay["nbx"] + bx
     row = np.floor(j / lay["lx"]) * lay["nby"] + by
     s = index[row.astype(int), col.astype(int)]
-    sy = np.floor((s + 0.5) / lay["sx"])
-    sx = s - sy * lay["sx"]
+    tile = np.floor((s + 0.5) / ATLAS_CH)
+    ch = np.clip(s - tile * ATLAS_CH, 0, ATLAS_CH - 1).astype(int)
+    sy = np.floor((tile + 0.5) / lay["sx"])
+    sx = tile - sy * lay["sx"]
     u = sx * (BLOCK + 2) + 1 + gx - bx * BLOCK  # image texel coords, centers at +0.5
     v = sy * (BLOCK + 2) + 1 + gy - by * BLOCK
     u0, v0 = np.floor(u - 0.5).astype(int), np.floor(v - 0.5).astype(int)
     fu, fv = u - 0.5 - u0, v - 0.5 - v0
     a = atlas
-    d00, d10, d01, d11 = a[v0, u0], a[v0, u0 + 1], a[v0 + 1, u0], a[v0 + 1, u0 + 1]
+    d00, d10 = a[v0, u0, ch], a[v0, u0 + 1, ch]
+    d01, d11 = a[v0 + 1, u0, ch], a[v0 + 1, u0 + 1, ch]
     d = (1 - fv) * ((1 - fu) * d00 + fu * d10) + fv * ((1 - fu) * d01 + fu * d11)
     du = (1 - fv) * (d10 - d00) + fv * (d11 - d01)
     dv = (1 - fu) * (d01 - d00) + fu * (d11 - d10)
@@ -364,6 +375,16 @@ class G:
         self.nt.links.new(n.outputs["Color"], sep.inputs[0])
         return S(self, sep.outputs[0], uv.d + 2)
 
+    def tex_channel(self, img, u, v, w_rgb, w_a):
+        """Closest texel of a channel-packed image, one channel picked by one-hot
+        weights: dot(rgb, w_rgb) + alpha * w_a."""
+        uv = self.vec(u, v)
+        n = self.node("ShaderNodeTexImage", uv.d + 1, image=img, interpolation="Closest",
+                      extension="EXTEND")
+        self.feed(n.inputs["Vector"], uv)
+        rgb, alpha = S(self, n.outputs["Color"], uv.d + 1), S(self, n.outputs["Alpha"], uv.d + 1)
+        return self.dot(rgb, w_rgb) + alpha * w_a
+
     def white(self, *xyz):
         v = self.vec(*xyz)
         n = self.node("ShaderNodeTexWhiteNoise", v.d + 1, noise_dimensions="3D")
@@ -465,14 +486,19 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit)
     col = g.mod(jc, lay["lx"]) * lay["nbx"] + bx
     row = g.floor(jc / lay["lx"]) * lay["nby"] + by
     slot = g.tex(index_img, (col + 0.5) / lay["iw"], (row + 0.5) / lay["ih"], "Closest")
-    sy = g.floor((slot + 0.5) / lay["sx"])
-    sx = slot - sy * lay["sx"]
+    tile = g.floor((slot + 0.5) / ATLAS_CH)
+    ch = slot - tile * ATLAS_CH  # RGBA channel holding this slot
+    w = [g.m("COMPARE", ch, float(c), 0.5) for c in range(ATLAS_CH)]
+    w_rgb = g.vec(w[0], w[1], w[2])
+    sy = g.floor((tile + 0.5) / lay["sx"])
+    sx = tile - sy * lay["sx"]
     U = sx * (BLOCK + 2) + 1 + gx - bx * BLOCK - 0.5
     V = sy * (BLOCK + 2) + 1 + gy - by * BLOCK - 0.5
     u0, v0 = g.floor(U), g.floor(V)
     fu, fv = U - u0, V - v0
-    tap = {(i, k): g.tex(atlas_img, (u0 + (i + 0.5)) / lay["aw"], (v0 + (k + 0.5)) / lay["ah"],
-                         "Closest") for i in (0, 1) for k in (0, 1)}
+    tap = {(i, k): g.tex_channel(atlas_img, (u0 + (i + 0.5)) / lay["aw"],
+                                 (v0 + (k + 0.5)) / lay["ah"], w_rgb, w[3])
+           for i in (0, 1) for k in (0, 1)}
     d00, d10, d01, d11 = tap[0, 0], tap[1, 0], tap[0, 1], tap[1, 1]
     d_atlas = (1.0 - fv) * ((1.0 - fu) * d00 + fu * d10) + fv * ((1.0 - fu) * d01 + fu * d11)
     grad = g.vm("NORMALIZE", g.vec((1.0 - fv) * (d10 - d00) + fv * (d11 - d01),
@@ -591,10 +617,18 @@ def geometry_hash(co, tri):
                            digest_size=8).hexdigest()
 
 
+def field_memory_mb(atlas, index):
+    """RAM the field images take once Blender loads them: every float image is held
+    as RGBA float32 (16 bytes per texel), whatever the file stores."""
+    texels = atlas.shape[0] * atlas.shape[1] + index.shape[0] * index.shape[1]
+    return round(texels * 16 / 1e6, 1)
+
+
 def write_exr(path, arr, half):
     import OpenImageIO as oiio
-    a = np.ascontiguousarray(np.flipud(arr).astype(np.float32)[:, :, None])
-    spec = oiio.ImageSpec(a.shape[1], a.shape[0], 1, oiio.HALF if half else oiio.FLOAT)
+    a = np.flipud(arr).astype(np.float32)
+    a = np.ascontiguousarray(a if a.ndim == 3 else a[:, :, None])
+    spec = oiio.ImageSpec(a.shape[1], a.shape[0], a.shape[2], oiio.HALF if half else oiio.FLOAT)
     spec.attribute("compression", "zip")
     out = oiio.ImageOutput.create(path)
     out.open(path, spec)
@@ -610,7 +644,10 @@ def field_paths(obj, out_dir):
     files sharing a folder (both with a "Cube") never overwrite each other's fields."""
     import bpy
     stem = os.path.splitext(bpy.path.basename(bpy.data.filepath))[0] or "untitled"
-    tag = bpy.path.clean_name(f"{stem}_{obj.name}")
+    raw = f"{stem}_{obj.name}"
+    tag = bpy.path.clean_name(raw)
+    if tag != raw:  # "Part.001" and "Part_001" both clean to "Part_001": keep them apart
+        tag += "_" + hashlib.blake2b(raw.encode(), digest_size=3).hexdigest()
     return {k: os.path.join(out_dir, f"{tag}_{k}.exr") for k in FIELD_KINDS}
 
 
@@ -628,6 +665,23 @@ def field_images(mat):
     return found
 
 
+def full_precision_index(img, kind):
+    """Blender uploads float images to the GPU as half floats, which hold integers
+    exactly only up to 2048. Index slots go far higher, so in EEVEE and the viewport
+    a half index reads a neighbouring block's field."""
+    if kind == "index" and img.use_half_precision and not img.library:
+        img.use_half_precision = False
+
+
+def fix_loaded_fields():
+    """Files sliced before the index was forced to full precision."""
+    import bpy
+    for mat in bpy.data.materials:
+        if mat.get("fdm_sf"):
+            for kind, img in field_images(mat).items():
+                full_precision_index(img, kind)
+
+
 def load_field_image(path, kind, pack):
     """A new non-colour image for a field EXR. Packed images are read into the .blend
     and their temp file deleted; external ones keep a blend-relative path."""
@@ -635,6 +689,9 @@ def load_field_image(path, kind, pack):
     img = bpy.data.images.load(path, check_existing=False)
     img.colorspace_settings.name = "Non-Color"
     img["fdm_sf"] = kind
+    if kind == "atlas":  # four independent fields: never (un)premultiply by alpha
+        img.alpha_mode = "CHANNEL_PACKED"
+    full_precision_index(img, kind)
     if pack:
         img.pack()
         os.remove(path)
@@ -753,8 +810,13 @@ def freeze(obj, mm_per_unit):
     """Object-space -> print-mm affine from the current world placement
     (each part independently centred in XY, min Z on the bed), plus the
     Phong-smoothed triangle soup to slice in print mm."""
+    new_mod = phong_modifier(obj) is None
     ensure_phong_modifier(obj)
     co, tri, tl, cn = mesh_arrays(obj)
+    if not len(tri):
+        if new_mod:
+            obj.modifiers.remove(phong_modifier(obj))
+        raise RuntimeError("no faces to slice")
     M = np.array(obj.matrix_world)
     A = mm_per_unit * M[:3, :3]
     W = co @ A.T + mm_per_unit * M[:3, 3]
@@ -883,6 +945,8 @@ def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
     unsaved); '//' paths are blend-relative. Keeps the object's current settings group
     when re-slicing."""
     import bpy
+    if obj.library or obj.data.library or obj.override_library:
+        raise RuntimeError("linked from a library; make it local first")
     pack = out_dir is None if pack is None else bool(pack)
     if pack:
         out_dir = bpy.app.tempdir
@@ -916,7 +980,7 @@ def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
     info = dict(h=h, texel=texel, mm_per_unit=mm_per_unit, blocks=lay["blocks"], hash=ghash,
                 packed=pack,
                 seconds=round(time.time() - t0, 2), tris=len(tri),
-                atlas_mb=round(atlas.size * 2 / 1e6, 1))
+                mem_mb=field_memory_mb(atlas, index))
     mat["fdm_sf"] = True
     obj["fdm_sf"] = info
     print(f"SLICEFIELD {obj.name}: {info}")
