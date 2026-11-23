@@ -7,6 +7,11 @@ section below as the GitHub release notes.
 ## [Unreleased]
 
 ### Added
+- **Seam** (*Set before slicing*): *Rear*, *Aligned* (default) or *Random*, chosen per
+  loop from the slice. Walls get a small zit at the seam, varying per layer; Diagnostic
+  View shows it in yellow. Each slice adds a third field texture (`_seam.exr`, the index's
+  size: as much memory again as the index, counted in the panel's MB). Objects sliced with an older version show no seam until sliced again.
+  Python: `apply_to(obj, seam="REAR")`, `build_fields` now also returns the seam texture.
 - **Field Storage** option (*Set before slicing*). The default, *Packed in .blend*,
   keeps the field textures inside the .blend, so the file can be shared or sent to a
   render farm as is, and unsaved files no longer lose their fields on restart.
