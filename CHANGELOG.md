@@ -55,6 +55,10 @@ section below as the GitHub release notes.
   blend-relative paths.
 - Slicing again (also after renaming the object) no longer leaves orphaned field
   images behind.
+- The staleness check no longer runs on frame changes (playback, scrubbing, animation
+  renders) or during renders, so armature-deformed and other animated meshes are not
+  re-hashed every second or flagged stale. Editing geometry is still detected. The check
+  itself reads only the geometry it hashes: 0.30 s -> 0.15 s per 1M triangles.
 - EEVEE and the viewport showed perimeter lines in the wrong places on parts with more
   than 2048 field blocks (e.g. a 150 mm cube): Blender uploaded the block index as half
   floats. The index is now full precision; older files are fixed when opened.
