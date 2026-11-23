@@ -170,5 +170,12 @@ paint = bpy.data.materials.new("Paint")
 solo.material_slots[0].material = paint                       # object-linked, replaces FDM
 core.remove_from(solo)
 assert [(s.link, s.material) for s in solo.material_slots] == [("OBJECT", paint)]
+scn = bpy.context.scene
+scn.fdm_sf.units = "SCENE"                                    # one-click fix for mm data at scale 1
+bpy.ops.object.select_all(action="DESELECT")
+bpy.context.view_layer.objects.active = None
+solo.select_set(True)
+assert [o.name for o in A._selected_meshes(bpy.context, None)] == ["Solo"]
+assert bpy.ops.fdm_sf.use_mm() == {"FINISHED"} and scn.fdm_sf.units == "MM"
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()

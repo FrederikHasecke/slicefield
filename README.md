@@ -38,7 +38,7 @@ fine: the pattern is frozen to the object. After a geometry or modifier edit the
 "Mesh changed: slice again" (mesh-hash check, about 1 s after edits stop).
 
 **Set before slicing:** Model Units (*Scene Units*, or *1 Unit = 1 mm* for STLs imported at
-scale 1; the panel warns when a part would print over 2 m), Layer Height, Resolution, Storage.
+scale 1; the panel warns when a part would print over 2 m and offers a button to switch), Layer Height, Resolution, Storage.
 
 **Live settings** live in a shared node group, *FDM SliceField Settings*, so an edit updates
 every object using it. The copy icon gives the active object its own copy:
