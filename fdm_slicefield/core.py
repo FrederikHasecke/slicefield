@@ -805,15 +805,43 @@ def fdm_material(obj):
                  if s.material and s.material.get("fdm_sf")), None)
 
 
+def backup_slots(obj):
+    """Remember each slot's link mode and object-linked material before the first
+    slice, so remove_from() can put per-object overrides back. Kept across re-slices."""
+    if "fdm_sf_links" in obj:
+        return
+    slots = obj.material_slots
+    obj["fdm_sf_links"] = "".join("O" if s.link == "OBJECT" else "D" for s in slots)
+    obj["fdm_sf_mats"] = {str(i): s.material for i, s in enumerate(slots)
+                          if s.link == "OBJECT" and s.material and not s.material.get("fdm_sf")}
+
+
+def migrate_legacy(me, keep=None):
+    """0.2.0 put the FDM material on the mesh itself. Move it onto every object that
+    shows it through that mesh slot (except keep), then clear the mesh slot, so
+    migrating one linked duplicate leaves the others' look unchanged."""
+    import bpy
+    users = [o for o in bpy.data.objects if o.data == me and o != keep]
+    for i, m in enumerate(me.materials):
+        if not (m and m.get("fdm_sf")):
+            continue
+        for o in users:
+            slot = o.material_slots[i]
+            if slot.link == "DATA":
+                backup_slots(o)
+                slot.link = "OBJECT"
+                slot.material = m
+        me.materials[i] = None
+
+
 def assign_material(obj, mat):
     """Show mat on every face through object-linked slots. The mesh keeps its own
     materials, so linked duplicates (shared mesh) each get their own placement and
     remove_from() restores the originals. A mesh without materials gets one empty slot,
     flagged so the last remove_from() takes it away again."""
     me = obj.data
-    for i, m in enumerate(me.materials):  # 0.2.0 put the FDM material on the mesh itself
-        if m and m.get("fdm_sf"):
-            me.materials[i] = None
+    backup_slots(obj)
+    migrate_legacy(me, keep=obj)
     if not me.materials:
         me.materials.append(None)
         me["fdm_sf_slot"] = True
@@ -833,29 +861,38 @@ def drop_unused(mat, imgs):
 
 
 def remove_from(obj):
-    """Undo apply_to: the object shows the mesh's own materials again and loses the
-    FDM Phong modifier. The material and images go once no other object uses them."""
+    """Undo apply_to: the object's slots get their original link mode and materials back
+    and the FDM Phong modifier goes. The FDM material and images go once no other
+    object uses them."""
     import bpy
     mat = fdm_material(obj)
     imgs = field_images(mat)
     me = obj.data
-    for slot in obj.material_slots:
-        if slot.material and slot.material.get("fdm_sf"):
-            if slot.link == "OBJECT":
-                slot.material = None
-                slot.link = "DATA"
-            else:  # 0.2.0 file: the FDM material sits on the mesh
-                me.materials[slot.slot_index] = None
-    if me.get("fdm_sf_slot") and not any(o.data == me and o != obj and fdm_material(o)
-                                         for o in bpy.data.objects):
-        if list(me.materials) == [None]:
+    migrate_legacy(me, keep=obj)
+    links = obj.get("fdm_sf_links", "")
+    mats = obj.get("fdm_sf_mats", {})
+    for i, slot in enumerate(obj.material_slots):
+        if not (slot.link == "OBJECT" and slot.material and slot.material.get("fdm_sf")):
+            continue  # not ours, or changed by the user since
+        if i < len(links) and links[i] == "O":
+            slot.material = mats.get(str(i))
+        else:
+            slot.material = None
+            slot.link = "DATA"
+    users = [o for o in bpy.data.objects if o.data == me]
+    if me.get("fdm_sf_slot") and not any(o != obj and fdm_material(o) for o in users):
+        # The slot is ours, but keep it if someone put their own material in it since.
+        overrides = any(s.link == "OBJECT" and s.material for o in users
+                        for s in o.material_slots)
+        if list(me.materials) == [None] and not overrides:
             me.materials.clear()
         del me["fdm_sf_slot"]
     mod = phong_modifier(obj)
     if mod:
         obj.modifiers.remove(mod)
-    if "fdm_sf" in obj:
-        del obj["fdm_sf"]
+    for key in ("fdm_sf", "fdm_sf_links", "fdm_sf_mats"):
+        if key in obj:
+            del obj[key]
     drop_unused(mat, imgs)
 
 
@@ -866,8 +903,12 @@ def settings_of(mat):
     return gn.node_tree if gn else None
 
 
-def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=None,
-             mm_per_unit=None, pack=None):
+# apply_steps is a generator so the add-on can slice without freezing Blender: the bpy
+# work runs on the calling (main) thread, and it yields (P, tri, h, texel) for
+# build_fields, which is pure numpy/shapely and can run on a worker thread. Send the
+# result back with finish_steps() to get the info dict. apply_to does it all in one go.
+def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
+                mm_per_unit=None, pack=None):
     """Slice obj and give it a slice-field material. mm_per_unit defaults to the
     scene unit scale; pass 1.0 for millimetre data (unscaled STL).
 
@@ -891,7 +932,7 @@ def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=
     mm_per_unit = float(mm_per_unit or scene_mm_per_unit())
     t0 = time.time()
     A, b, P, tri, ghash = freeze(obj, mm_per_unit)
-    lay, atlas, index = build_fields(P, tri, h, texel, progress)
+    lay, atlas, index = yield P, tri, h, texel
     paths = field_paths(obj, out_dir)
     write_exr(paths["atlas"], atlas, half=True)
     write_exr(paths["index"], index, half=False)
@@ -917,6 +958,23 @@ def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=
     obj["fdm_sf"] = info
     print(f"SLICEFIELD {obj.name}: {info}")
     return info
+
+
+def finish_steps(steps, fields):
+    """Send build_fields' result into an apply_steps generator; returns its info."""
+    try:
+        steps.send(fields)
+    except StopIteration as done:
+        return done.value
+    raise RuntimeError("apply_steps did not finish")
+
+
+def apply_to(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None, progress=None,
+             mm_per_unit=None, pack=None):
+    """Slice obj and give it a slice-field material (see apply_steps for the arguments).
+    progress(f) is called with f in 0..1 while the fields are built."""
+    steps = apply_steps(obj, out_dir, h, texel, settings, mm_per_unit, pack)
+    return finish_steps(steps, build_fields(*next(steps), progress=progress))
 
 
 def is_stale(obj):

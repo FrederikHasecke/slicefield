@@ -23,13 +23,19 @@ section below as the GitHub release notes.
   unchanged. Objects sliced before keep working; slice again to get the smaller format.
 - The panel shows the real memory of the field textures (it showed the half-float file
   size, about 1/8 of the RAM used) and warns above 1 GB.
+- Slicing no longer freezes Blender. The field computation runs on a worker thread while
+  the panel and status bar show progress; the view can still be navigated and **Esc**
+  cancels. One object that fails to slice no longer stops the others; scripts
+  (`bpy.ops.fdm_sf.slice()`, `apply_to`) still slice synchronously.
 - Slicing no longer deletes the mesh's materials. The FDM material is linked to the
   object in every slot; the mesh keeps its own materials (multi-material meshes keep their
-  slots and face assignments).
+  slots and face assignments). Per-object material overrides are saved on the first slice
+  and restored by *Remove*.
 
 ### Fixed
 - Linked duplicates (Alt+D, shared mesh) shared one FDM material, so all of them showed
-  the fields of whichever was sliced last. Each object now gets its own.
+  the fields of whichever was sliced last. Each object now gets its own. In 0.2.0 files,
+  slicing again or removing one duplicate leaves the others' material in place.
 - Slicing failed on Blender 4.2–4.5 (new materials have no node tree there).
 - Two .blend files in the same folder with objects of the same name overwrote each
   other's field EXRs. External fields are now named `<blend>_<object>_atlas.exr` and use
