@@ -18,8 +18,12 @@ section below as the GitHub release notes.
   *Model Units* to *1 Unit = 1 mm*. The warning now checks the whole selection, not only
   the active object.
 - CI on Blender 4.2 LTS and 5.2 LTS; tagged versions build and publish the zips.
+- `pytest` suite for the field maths in `core.py` (`build_fields`, `lookup`,
+  `phong_points`, `self_check`), runnable without Blender and run in CI.
 
 ### Changed
+- Dev scripts (`slicefield.py`, `render_tests.py`, `gallery.py`, `wheels.py`) moved to
+  `tools/`; run them as `tools/<name>.py`.
 - Slicing no longer freezes Blender. The field computation runs on a worker thread while
   the panel and status bar show progress; the view can still be navigated and **Esc**
   cancels. One object that fails to slice no longer stops the others; scripts
