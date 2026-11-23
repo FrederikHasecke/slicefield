@@ -41,7 +41,8 @@
    (cell = Particle Size), a disc per cell with a random tone; a fixed share of them glint
    (low roughness, random normal tilt). Fibre streaks: white noise keyed on (bead, line
    across the bead at 0.03 mm pitch), so it is constant along the extrusion; it tints the
-   colour and roughness and tilts the bead normal. Tone variation: 3D Noise at 2 mm. This
+   colour and roughness and tilts the bead normal. Tone variation: 3D Noise (4 mm) sampled on the bead centreline and offset per layer and
+   road, so it changes only along the extrusion, never across it. This
    is a judged look, not measured: printed CF-PLA is a matte dark speckle, not a woven
    carbon pattern.
 7. **Smooth shading:** the shader and the slicer both use the Phong-tessellated surface

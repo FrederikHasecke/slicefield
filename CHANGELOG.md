@@ -17,7 +17,7 @@ section below as the GitHub release notes.
   the new filler look below; every preset resets the filler look to off.
 - **Filler** settings (Filament-filled looks): Particles and Particle Size (fibre or
   sawdust flecks), Fibre Streaks (fine lines along the extrusion, tinting and tilting the
-  normal), Tone Variation (low-frequency mottling) and Glints (sparse specular flecks).
+  normal), Tone Variation (varies along each bead, independent per layer and road) and Glints (sparse specular flecks).
   All default to 0, which renders exactly as before at the same cost. Older files keep
   their material until sliced again; the preset menu adds the settings to an older
   settings group.

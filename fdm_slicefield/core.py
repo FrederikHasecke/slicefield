@@ -87,7 +87,8 @@ SUBSURFACE_MM = 0.6
 STREAK_PITCH = 0.03  # mm between fibre streaks across a bead
 STREAK_TILT = 0.12  # normal tilt of the strongest streak
 STREAK_TONE = 0.5  # colour swing of the strongest streak
-MOTTLE_MM = 2.0  # size of the low-frequency tone variation
+MOTTLE_MM = 4.0  # length of the tone variation along a bead
+MOTTLE_LAYER, MOTTLE_ROAD = 40.0, 13.0  # noise-space offsets that decorrelate layers and roads
 MOTTLE_GAIN = 3.0  # noise Fac is narrow around 0.5
 GLINT_TILT = 0.5  # normal tilt of a fibre-end glint
 GLINT_FRAC = 0.15  # share of particles that glint
@@ -728,7 +729,12 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
     vdist, (vr, vg, vb) = g.voronoi(g.vec(x, y, z), g.m("DIVIDE", 1.0, P["grain_size"]))
     fm = g.mn(g.mx(1.6 - vdist * 3.0, 0.0), 1.0)  # particle disc
     glint_m = P["glint"] * ((vg < GLINT_FRAC) * fm)
-    mot = g.noise(g.vec(x, y, z), 1.0 / MOTTLE_MM) - 0.5
+    # Tone varies along the extrusion only: sample at the bead centreline (tread: remove the
+    # across-road offset; wall: z is dropped) and shift the noise per layer and per road.
+    off = (v - 0.5) * spacing
+    mot = g.noise(g.vec(g.sel(is_riser, x - off * road_x, x), g.sel(is_riser, y - off * road_y, y),
+                        g.sel(is_riser, j_tread * MOTTLE_LAYER + k * MOTTLE_ROAD,
+                              j_riser * MOTTLE_LAYER)), 1.0 / MOTTLE_MM) - 0.5
     # Every filler term is amount * pattern, so amount 0 folds away in Cycles.
     tone = g.mx(1.0 + P["grain"] * ((vr - 0.5) * 2.0 * fm) + P["streak"] * (STREAK_TONE * 2.0 * sn)
                 + P["mottle"] * (MOTTLE_GAIN * mot), 0.0)
