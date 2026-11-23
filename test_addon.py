@@ -105,6 +105,41 @@ assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 o2.location.x += 0.01; bpy.context.view_layer.update(); A._check_dirty(); assert o2.name not in A.STALE
 o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()
 assert o2.name in A.STALE, "geometry edit not detected"
+# the modal operator's job: fields on a worker thread, Esc, one bad object among good ones
+import time
+def run(job):
+    t0 = time.time()
+    while not job.step(threaded=True):
+        assert time.time() - t0 < 300, "slice job hangs"
+        time.sleep(0.01)
+    return job
+job = run(A.SliceJob(bpy.context, [o2]))
+assert job.done == ["Sphere"] and not job.failed and not job.cancelled, vars(job)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=30, location=(0, 80, 30))
+big = bpy.context.object; big.name = "Big"
+job = A.SliceJob(bpy.context, [big, o2])
+assert not job.step(threaded=True) and job.thread                  # worker started on Big
+job.cancel.set()
+run(job)
+assert job.cancelled and not job.done and job.i == 1, vars(job)  # Sphere never started
+assert "fdm_sf" not in big and core.fdm_material(big) is None and core.phong_modifier(big) is None
+mat_before = core.fdm_material(o2)                           # Esc after the last tick
+job = A.SliceJob(bpy.context, [o2])
+job.step(threaded=True); job.thread.join(); job.cancel.set()
+run(job)
+assert job.cancelled and not job.done and core.fdm_material(o2) is mat_before, vars(job)
+empty = bpy.data.objects.new("NoFaces", bpy.data.meshes.new("NoFaces"))
+bpy.context.scene.collection.objects.link(empty)
+job = run(A.SliceJob(bpy.context, [empty, o2]))
+assert job.done == ["Sphere"] and len(job.failed) == 1 and job.failed[0].startswith("NoFaces")
+assert core.phong_modifier(empty) is None, "failed object keeps no new modifier"
+for o in bpy.data.objects: o.select_set(o in (empty, o2))
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}                 # partial success
+for o in bpy.data.objects: o.select_set(o is empty)
+try:
+    bpy.ops.fdm_sf.slice(); raise AssertionError("nothing sliced should be an error")
+except RuntimeError as e:
+    assert "NoFaces" in str(e), e
 # 0.2.0 files: the FDM material sat on a mesh shared by linked duplicates. Migrating or
 # removing one duplicate must not change what the others show.
 bpy.ops.mesh.primitive_cube_add(size=10, location=(0, -40, 5))

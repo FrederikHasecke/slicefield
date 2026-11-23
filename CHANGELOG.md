@@ -16,6 +16,10 @@ section below as the GitHub release notes.
 - CI on Blender 4.2 LTS and 5.2 LTS; tagged versions build and publish the zips.
 
 ### Changed
+- Slicing no longer freezes Blender. The field computation runs on a worker thread while
+  the panel and status bar show progress; the view can still be navigated and **Esc**
+  cancels. One object that fails to slice no longer stops the others; scripts
+  (`bpy.ops.fdm_sf.slice()`, `apply_to`) still slice synchronously.
 - Slicing no longer deletes the mesh's materials. The FDM material is linked to the
   object in every slot; the mesh keeps its own materials (multi-material meshes keep their
   slots and face assignments). Per-object material overrides are saved on the first slice

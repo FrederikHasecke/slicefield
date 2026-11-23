@@ -1,5 +1,7 @@
 """FDM SliceField: N-panel (3D Viewport > Sidebar > FDM) for the slice-field material."""
 import textwrap
+import threading
+import traceback
 
 import bpy
 from bpy.app.handlers import persistent
@@ -111,45 +113,201 @@ class FDMSF_Props(bpy.types.PropertyGroup):
         description="Flat colours: red = wall, green = perimeter line, blue = outline map hit")
 
 
+class _Cancelled(Exception):
+    pass
+
+
+class SliceJob:
+    """Slices objects one after another. The bpy work (reading the mesh, building the
+    material) runs on the main thread in step(); the field computation, which is most
+    of the time, runs on a worker thread when threaded, so Blender stays responsive."""
+
+    def __init__(self, context, objs):
+        props = context.scene.fdm_sf
+        self.names = [o.name for o in objs]
+        self.kw = dict(h=props.layer_height, texel=props.texel,
+                       mm_per_unit=mm_per_unit(context), pack=props.storage == "PACK")
+        self.shared = active_settings(context)
+        self.i, self.frac = 0, 0.0
+        self.done, self.failed = [], []
+        self.cancel = threading.Event()
+        self.cancelled = False
+        self.steps = self.thread = self.result = None
+        self.new_mod = False
+
+    @property
+    def progress(self):
+        return (self.i + self.frac) / max(len(self.names), 1)
+
+    @property
+    def current(self):
+        return self.names[self.i] if self.i < len(self.names) else ""
+
+    def _tick(self, f):  # called by build_fields, on the worker thread when threaded
+        self.frac = f
+        if self.cancel.is_set():
+            raise _Cancelled
+
+    def _work(self, args):
+        try:
+            self.result = core.build_fields(*args, progress=self._tick)
+        except BaseException as e:  # handed to the main thread
+            self.result = e
+
+    def _abandon(self, obj, err):
+        """Drop the half-done object: no material change, no new Phong modifier."""
+        if self.steps:
+            self.steps.close()
+            self.steps = None
+        mod = core.phong_modifier(obj) if obj else None
+        if mod and self.new_mod:
+            obj.modifiers.remove(mod)
+        if err is not None:
+            if not isinstance(err, RuntimeError):
+                traceback.print_exception(err)
+            self.failed.append(f"{self.current}: {err}")
+
+    def _finish(self):
+        obj, err = bpy.data.objects.get(self.current), self.result
+        self.result = None
+        if isinstance(err, _Cancelled) or self.cancel.is_set():
+            # also when Esc came after the worker's last progress tick: drop the result
+            self.cancelled = True
+            self._abandon(obj, None)
+        elif isinstance(err, BaseException):
+            self._abandon(obj, err)
+        else:
+            try:
+                core.finish_steps(self.steps, err)
+                self.done.append(self.current)
+                STALE.discard(self.current)
+            except Exception as e:
+                self._abandon(obj, e)
+        self.steps = None
+        self.i += 1
+
+    def step(self, threaded):
+        """Advance the job; True once every object is handled or it was cancelled."""
+        if self.thread:
+            if self.thread.is_alive():
+                return False
+            self.thread = None
+            self._finish()
+        while not (self.cancelled or self.cancel.is_set()) and self.i < len(self.names):
+            obj = bpy.data.objects.get(self.current)
+            self.frac = 0.0
+            try:
+                if obj is None:
+                    raise RuntimeError("object no longer exists")
+                self.new_mod = core.phong_modifier(obj) is None
+                own = core.settings_of(core.fdm_material(obj))
+                self.steps = core.apply_steps(obj, settings=own or self.shared, **self.kw)
+                args = next(self.steps)  # reads the mesh: main thread
+            except Exception as e:
+                self._abandon(obj, e)
+                self.i += 1
+                continue
+            if threaded:
+                self.thread = threading.Thread(target=self._work, args=(args,), daemon=True)
+                self.thread.start()
+                return False
+            self._work(args)
+            self._finish()
+        self.cancelled = self.cancelled or self.cancel.is_set()
+        return True
+
+    def stop(self):
+        """Cancel and wait for the worker (it stops at the next layer)."""
+        self.cancel.set()
+        if self.thread:
+            self.thread.join()
+            self.thread = None
+            self._finish()
+
+
+JOB = None  # the running modal slice, for the panel
+NAV_EVENTS = {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE", "MIDDLEMOUSE", "WHEELUPMOUSE",
+              "WHEELDOWNMOUSE", "TRACKPADPAN", "TRACKPADZOOM", "MOUSEROTATE", "MOUSESMARTZOOM",
+              "NDOF_MOTION"}
+
+
 class FDMSF_OT_slice(bpy.types.Operator):
     bl_idname = "fdm_sf.slice"
     bl_label = "Slice & Apply"
     bl_description = ("Slice the selected meshes in their current print orientation and give "
-                      "each a slice-field material. Moving/rotating afterwards is fine")
+                      "each a slice-field material. Moving/rotating afterwards is fine. "
+                      "Esc cancels")
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
     def poll(cls, context):
-        return any(o.type == "MESH" for o in context.selected_objects)
+        return JOB is None and any(o.type == "MESH" for o in context.selected_objects)
 
-    def execute(self, context):
+    def _job(self, context):
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
-        props = context.scene.fdm_sf
-        objs = [o for o in context.selected_objects if o.type == "MESH"]
-        shared = active_settings(context)
+        return SliceJob(context, [o for o in context.selected_objects if o.type == "MESH"])
+
+    def execute(self, context):  # scripts / redo: same job, synchronously
+        job = self._job(context)
+        while not job.step(threaded=False):
+            pass
+        return self._report(context, job)
+
+    def invoke(self, context, event):
+        global JOB
+        JOB = self._job(context)
         wm = context.window_manager
-        wm.progress_begin(0, len(objs))
-        try:
-            for i, obj in enumerate(objs):
-                own = core.settings_of(core.fdm_material(obj))
-                core.apply_to(obj, h=props.layer_height, texel=props.texel,
-                              settings=own or shared, mm_per_unit=mm_per_unit(context),
-                              pack=props.storage == "PACK",
-                              progress=lambda f, i=i: wm.progress_update(i + f))
-                STALE.discard(obj.name)
-        except RuntimeError as e:
-            self.report({"ERROR"}, str(e))
-            return {"CANCELLED"}
-        finally:
-            wm.progress_end()
+        self._timer = wm.event_timer_add(0.1, window=context.window)
+        wm.modal_handler_add(self)
+        self._status(context)
+        return {"RUNNING_MODAL"}
+
+    def modal(self, context, event):
+        if event.type == "ESC" and event.value == "PRESS":
+            JOB.cancel.set()
+        elif event.type == "TIMER":
+            if JOB.step(threaded=True):
+                return self._end(context)
+            self._status(context)
+        elif event.type in NAV_EVENTS:
+            return {"PASS_THROUGH"}  # look around while it slices; edits wait
+        return {"RUNNING_MODAL"}
+
+    def cancel(self, context):  # Blender aborts the modal, e.g. on file load
+        if JOB:
+            JOB.stop()
+            self._end(context)
+
+    def _status(self, context):
+        context.workspace.status_text_set(
+            f"Slicing {JOB.current} ({JOB.i + 1}/{len(JOB.names)}): "
+            f"{JOB.frac * 100:.0f}%   Esc: cancel")
+        _redraw()
+
+    def _end(self, context):
+        global JOB
+        job, JOB = JOB, None
+        context.window_manager.event_timer_remove(self._timer)
+        context.workspace.status_text_set(None)
+        _redraw()
+        return self._report(context, job)
+
+    def _report(self, context, job):
         context.view_layer.update()
-        _dirty.difference_update(o.name for o in objs)
-        if props.storage == "EXTERNAL" and not bpy.data.filepath:
+        _dirty.difference_update(job.done)
+        n, done = len(job.names), len(job.done)
+        for msg in job.failed:  # ERROR only when nothing was sliced: it raises in scripts
+            self.report({"WARNING"} if done else {"ERROR"}, msg)
+        if job.cancelled:
+            self.report({"WARNING"}, f"Cancelled: sliced {done} of {n} object(s)")
+        if not done:
+            return {"CANCELLED"}
+        if context.scene.fdm_sf.storage == "EXTERNAL" and not bpy.data.filepath:
             self.report({"WARNING"}, "Unsaved file: field textures are in the temp folder. "
                                      "Save the .blend and slice again to keep them")
-        else:
-            self.report({"INFO"}, f"Sliced {len(objs)} object(s)")
+        elif not (job.failed or job.cancelled):
+            self.report({"INFO"}, f"Sliced {done} object(s)")
         return {"FINISHED"}
 
 
@@ -250,8 +408,12 @@ class FDMSF_PT_main(bpy.types.Panel):
         box.prop(props, "texel", text="Resolution (mm)")
         _wrap(box, context, HELP["texel"])
         box.prop(props, "storage", text="Storage")
-        n = sum(o.type == "MESH" for o in context.selected_objects)
-        layout.operator("fdm_sf.slice", text=f"Slice & Apply ({n})", icon="MOD_ARRAY")
+        if JOB:
+            layout.progress(factor=JOB.progress, type="BAR",
+                            text=f"{JOB.current} ({JOB.i + 1}/{len(JOB.names)}), Esc cancels")
+        else:
+            n = sum(o.type == "MESH" for o in context.selected_objects)
+            layout.operator("fdm_sf.slice", text=f"Slice & Apply ({n})", icon="MOD_ARRAY")
 
         info = obj.get("fdm_sf") if obj else None
         if info:

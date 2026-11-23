@@ -22,6 +22,8 @@ The zip bundles shapely; numpy ships with Blender. There is no Windows-ARM build
 
 1. Put meshes in print orientation (+Z = build direction, real size).
 2. Select them, then in *3D Viewport → Sidebar (N) → FDM* click **Slice & Apply**.
+   Slicing runs in the background with progress in the panel and status bar; you can still
+   orbit the view, and **Esc** cancels (objects already sliced stay sliced).
 
 The field textures are packed into the `.blend` by default, so the file can be shared or
 sent to a render farm as is. Set *Storage* to *External EXR Files* to write them to
