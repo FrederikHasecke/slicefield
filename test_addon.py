@@ -5,6 +5,7 @@ Builds its own scene (a flat plate and a low-poly smooth sphere, in millimetres)
 saves it to a temp dir so the field EXRs have somewhere to go.
 """
 import os, sys, tempfile, bpy
+import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fdm_slicefield as A
 from fdm_slicefield import core
@@ -84,13 +85,21 @@ assert core.settings_of(core.fdm_material(o1)).name.endswith(o1.name)
 assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni), (nm, ni, len(bpy.data.materials), len(bpy.data.images))
 # field textures: packed by default, external EXRs named after .blend + object
 imgs = core.field_images(core.fdm_material(o1))
-assert set(imgs) == {"atlas", "index"} and all(i.packed_file for i in imgs.values()), imgs
+assert set(imgs) == {"atlas", "index", "seam"} and all(i.packed_file for i in imgs.values()), imgs
 # four field blocks per atlas texel (RGBA), index exact on the GPU, real memory reported
 assert imgs["atlas"].alpha_mode == "CHANNEL_PACKED" and imgs["atlas"].channels == 4
 assert not imgs["index"].use_half_precision, "index must be full precision right after slicing"
 w, h = imgs["atlas"].size
 assert w * h * core.ATLAS_CH >= o1["fdm_sf"]["blocks"] * (core.BLOCK + 2) ** 2
 assert o1["fdm_sf"]["mem_mb"] >= w * h * 16 / 1e6 - 0.1, dict(o1["fdm_sf"])
+seam = imgs["seam"]                                           # RGBA offsets, alpha is data
+assert seam.channels == 4 and seam.alpha_mode == "CHANNEL_PACKED" and o1["fdm_sf"]["seam"] == "ALIGNED"
+assert (seam.size[0], seam.size[1]) == tuple(imgs["index"].size)
+px = np.array(seam.pixels[:]).reshape(-1, 4)
+assert (px < core.SEAM_NONE).any(axis=1).sum() > 0, "no seam stored"
+sc.fdm_sf.seam = "REAR"
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"} and o1["fdm_sf"]["seam"] == "REAR"
+assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni)
 sc.fdm_sf.storage = "EXTERNAL"
 assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni)
@@ -136,6 +145,21 @@ bpy.context.view_layer.objects.active = o2
 assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 # moving is fine, editing geometry is stale
 o2.location.x += 0.01; bpy.context.view_layer.update(); A._check_dirty(); assert o2.name not in A.STALE
+o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()
+assert o2.name in A.STALE, "geometry edit not detected"
+# animation is not an edit: a shape key keyed over frames deforms the mesh, but a frame
+# change must neither queue the object nor flag it
+A.STALE.clear(); A._dirty.clear()
+o2.shape_key_add(name="Basis"); sk = o2.shape_key_add(name="Bulge")
+for v, d in zip(sk.data, o2.data.vertices): v.co = d.co * 1.1
+sk.value = 0.0; sk.keyframe_insert("value", frame=1)
+sk.value = 1.0; sk.keyframe_insert("value", frame=10)
+bpy.context.scene.frame_current = 1; bpy.context.view_layer.update(); A._dirty.clear()
+bpy.context.scene.frame_current = 10; bpy.context.view_layer.update()  # frame_set() skips the handler in -b
+assert not A._dirty, f"frame change queued {A._dirty}"
+A._check_dirty(); assert o2.name not in A.STALE, "animation flagged stale"
+bpy.context.scene.frame_current = 1; bpy.context.view_layer.update()
+o2.shape_key_clear(); o2.animation_data_clear(); A.STALE.clear(); A._dirty.clear()
 o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()
 assert o2.name in A.STALE, "geometry edit not detected"
 # ...and still flagged after saving like that and reopening

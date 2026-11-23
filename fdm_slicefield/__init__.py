@@ -29,9 +29,12 @@ HELP = {
     "texel": "Grid size of the stored top/bottom outlines that place the perimeter lines. "
              "0.08 mm suits 0.4 mm nozzles; smaller is crisper in tight corners but slower "
              "and uses more memory.",
+    "seam": "Where each layer's loops start and end, as in your slicer. Walls get a small "
+            "bulge (zit) there.",
 }
 
 _dirty, STALE = set(), set()
+_frames = {}  # scene name -> last frame seen by _on_depsgraph
 
 
 def active_settings(context):
@@ -61,6 +64,12 @@ def _check_dirty():
 
 @persistent
 def _on_depsgraph(scene, depsgraph):
+    # A frame change (playback, scrubbing, animation render) re-evaluates deformed
+    # meshes every frame; that is animation, not an edit, so it is never checked.
+    frame = _frames.get(scene.name)
+    _frames[scene.name] = scene.frame_current
+    if (frame is not None and frame != scene.frame_current) or bpy.app.is_job_running("RENDER"):
+        return
     for u in depsgraph.updates:
         if u.is_updated_geometry and isinstance(u.id, bpy.types.Object) and u.id.get("fdm_sf"):
             _dirty.add(u.id.original.name)
@@ -72,6 +81,7 @@ def _on_depsgraph(scene, depsgraph):
 def _on_load(_):
     _dirty.clear()
     STALE.clear()
+    _frames.clear()
     core.fix_loaded_fields()
     # The mesh may have been edited after slicing and saved like that: check once.
     _dirty.update(o.name for o in bpy.data.objects if o.type == "MESH" and o.get("fdm_sf"))
@@ -109,6 +119,13 @@ class FDMSF_Props(bpy.types.PropertyGroup):
     texel: bpy.props.FloatProperty(
         name="Resolution", default=core.TEXEL, min=0.03, max=0.3, step=1, precision=3,
         description=HELP["texel"] + " Needs a re-slice")
+    seam: bpy.props.EnumProperty(
+        name="Seam", default=core.SEAM,
+        items=[("REAR", "Rear", "At the back (+Y) of each loop"),
+               ("ALIGNED", "Aligned", "Lined up from layer to layer, in a sharp corner where "
+                                      "there is one"),
+               ("RANDOM", "Random", "A different place on every layer")],
+        description=HELP["seam"] + " Needs a re-slice")
     storage: bpy.props.EnumProperty(
         name="Field Storage", default="PACK",
         items=[("PACK", "Packed in .blend", "Keep the field textures inside the .blend: "
@@ -118,7 +135,8 @@ class FDMSF_Props(bpy.types.PropertyGroup):
         description="Where the slice-field textures are stored (applies on the next slice)")
     diagnostic: bpy.props.BoolProperty(
         name="Diagnostic View", get=_diag_get, set=_diag_set,
-        description="Flat colours: red = wall, green = perimeter line, blue = outline map hit")
+        description="Flat colours: red = wall, yellow = seam, green = perimeter line, "
+                    "blue = outline map hit")
 
 
 class _Cancelled(Exception):
@@ -134,7 +152,8 @@ class SliceJob:
         props = context.scene.fdm_sf
         self.names = [o.name for o in objs]
         self.kw = dict(h=props.layer_height, texel=props.texel,
-                       mm_per_unit=mm_per_unit(context), pack=props.storage == "PACK")
+                       mm_per_unit=mm_per_unit(context), pack=props.storage == "PACK",
+                       seam=props.seam)
         self.shared = active_settings(context)
         self.i, self.frac = 0, 0.0
         self.done, self.failed = [], []
@@ -450,6 +469,7 @@ class FDMSF_PT_main(bpy.types.Panel):
         _wrap(box, context, HELP["layer_height"])
         box.prop(props, "texel", text="Resolution (mm)")
         _wrap(box, context, HELP["texel"])
+        box.prop(props, "seam")
         box.prop(props, "storage", text="Storage")
         if JOB:
             layout.progress(factor=JOB.progress, type="BAR",
@@ -480,6 +500,8 @@ class FDMSF_PT_main(bpy.types.Panel):
                 box.label(text="Mesh changed: slice again", icon="ERROR")
             if abs(info["h"] - props.layer_height) > 1e-6:
                 box.label(text="Layer height differs: slice again to apply", icon="INFO")
+            if info.get("seam") != props.seam:
+                box.label(text="Seam differs: slice again to apply", icon="INFO")
             if abs(info.get("mm_per_unit", 1000.0) - mm_per_unit(context)) > 1e-9:
                 box.label(text="Model units differ: slice again to apply", icon="INFO")
 

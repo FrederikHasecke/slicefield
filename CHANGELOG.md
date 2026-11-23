@@ -7,6 +7,11 @@ section below as the GitHub release notes.
 ## [Unreleased]
 
 ### Added
+- **Seam** (*Set before slicing*): *Rear*, *Aligned* (default) or *Random*, chosen per
+  loop from the slice. Walls get a small zit at the seam, varying per layer; Diagnostic
+  View shows it in yellow. Each slice adds a third field texture (`_seam.exr`, the index's
+  size: as much memory again as the index, counted in the panel's MB). Objects sliced with an older version show no seam until sliced again.
+  Python: `apply_to(obj, seam="REAR")`, `build_fields` now also returns the seam texture.
 - Filament presets: Carbon Fibre, Translucent PETG, Wood Fill and TPU. Translucent PETG
   and TPU set roughness and subsurface only. Carbon Fibre and Wood Fill also set Color and
   the new filler look below; every preset resets the filler look to off.
@@ -59,6 +64,10 @@ section below as the GitHub release notes.
   blend-relative paths.
 - Slicing again (also after renaming the object) no longer leaves orphaned field
   images behind.
+- The staleness check no longer runs on frame changes (playback, scrubbing, animation
+  renders) or during renders, so armature-deformed and other animated meshes are not
+  re-hashed every second or flagged stale. Editing geometry is still detected. The check
+  itself reads only the geometry it hashes: 0.30 s -> 0.15 s per 1M triangles.
 - EEVEE and the viewport showed perimeter lines in the wrong places on parts with more
   than 2048 field blocks (e.g. a 150 mm cube): Blender uploaded the block index as half
   floats. The index is now full precision; older files are fixed when opened.
