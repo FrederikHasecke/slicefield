@@ -1,14 +1,14 @@
 """Command-line / Python-console entry for the slice-field material.
 Implementation and N-panel add-on: fdm_slicefield/ (core.py, __init__.py).
 
-    blender -b --factory-startup --python-exit-code 1 --python slicefield.py -- --check
-    blender -b scene.blend --python slicefield.py -- \
+    blender -b --factory-startup --python-exit-code 1 --python tools/slicefield.py -- --check
+    blender -b scene.blend --python tools/slicefield.py -- \
         [--objects A,B] [--layer 0.2] [--mm] [--out DIR] [--diagnostic] [--save copy.blend]
 """
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fdm_slicefield.core import *  # noqa: E402,F401,F403
 from fdm_slicefield.core import main  # noqa: E402
 

@@ -72,6 +72,11 @@ def _on_depsgraph(scene, depsgraph):
 def _on_load(_):
     _dirty.clear()
     STALE.clear()
+    core.fix_loaded_fields()
+    # The mesh may have been edited after slicing and saved like that: check once.
+    _dirty.update(o.name for o in bpy.data.objects if o.type == "MESH" and o.get("fdm_sf"))
+    if _dirty and not bpy.app.timers.is_registered(_check_dirty):
+        bpy.app.timers.register(_check_dirty, first_interval=1.0)
 
 
 def mm_per_unit(context):
@@ -320,9 +325,12 @@ def _preset_op(kind, presets):
         if ng is None:
             self.report({"ERROR"}, "Slice an object first")
             return {"CANCELLED"}
+        old_file = any(k not in ng.nodes for k in presets[self.preset])
         ng = core.settings_group(ng.name)  # files sliced before a setting existed lack it
         for k, v in presets[self.preset].items():
             core.setting_socket(ng, k).default_value = v
+        if old_file:
+            self.report({"INFO"}, "Slice again to apply the filler look to this material")
         return {"FINISHED"}
     items = [(k, k.replace("_", " ").title(), "") for k in presets]
     return type(f"FDMSF_OT_{kind}_preset", (bpy.types.Operator,), {
@@ -378,6 +386,34 @@ class FDMSF_OT_remove(bpy.types.Operator):
         return {"FINISHED"}
 
 
+LARGE_FIELD_MB = 1000.0  # warn in the panel above this
+
+
+def _fmt_mb(mb):
+    return f"{mb / 1000:.1f} GB" if mb >= 1000 else f"{mb:.0f} MB"
+
+
+OVERSIZE_MM = 2000.0  # a part printing longer than this is almost certainly mm data
+
+
+def _selected_meshes(context, active):
+    objs = {o.name: o for o in context.selected_objects if o.type == "MESH"}
+    if active and active.type == "MESH":
+        objs[active.name] = active
+    return list(objs.values())
+
+
+class FDMSF_OT_use_mm(bpy.types.Operator):
+    bl_idname = "fdm_sf.use_mm"
+    bl_label = "Use 1 Unit = 1 mm"
+    bl_description = "Treat one Blender unit as 1 mm (STL/3MF imported at scale 1). Slice again to apply"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        context.scene.fdm_sf.units = "MM"
+        return {"FINISHED"}
+
+
 def _wrap(layout, context, text):
     col = layout.column(align=True)
     col.scale_y = 0.75
@@ -397,13 +433,16 @@ class FDMSF_PT_main(bpy.types.Panel):
         obj = context.active_object
 
         layout.prop(props, "units")
-        if obj and obj.type == "MESH":
-            size_mm = max(obj.dimensions) * mm_per_unit(context)
-            if props.units == "SCENE" and size_mm > 2000.0:
+        if props.units == "SCENE":
+            big = max(_selected_meshes(context, obj),
+                      key=lambda o: max(o.dimensions), default=None)
+            if big and max(big.dimensions) * mm_per_unit(context) > OVERSIZE_MM:
                 box = layout.box()
                 box.alert = True
-                _wrap(box, context, f"{obj.name} would print {size_mm / 1000:.1f} m tall/wide. "
-                                    "Millimetre data? Set Model Units to 1 Unit = 1 mm.")
+                _wrap(box, context, f"{big.name} would print "
+                                    f"{max(big.dimensions) * mm_per_unit(context) / 1000:.1f} m "
+                                    "tall/wide. Millimetre data, e.g. an STL/3MF imported at scale 1?")
+                box.operator("fdm_sf.use_mm")
 
         box = layout.box()
         box.label(text="Set before slicing", icon="MOD_LINEART")
@@ -425,7 +464,17 @@ class FDMSF_PT_main(bpy.types.Panel):
             row = box.row()
             row.label(text=f"{obj.name}: {info['h']:.2f} mm layers", icon="CHECKMARK")
             row.operator("fdm_sf.remove", text="", icon="X", emboss=False)
-            box.label(text=f"{info['blocks']} blocks · {info['atlas_mb']} MB · {info['seconds']} s")
+            # RAM once loaded. Before 0.3 the atlas had one channel, so Blender's
+            # RGBA float32 copy took 8x the half-float size stored as atlas_mb.
+            mem = info.get("mem_mb", info.get("atlas_mb", 0.0) * 8)
+            box.label(text=f"{info['blocks']} blocks · {_fmt_mb(mem)} RAM · {info['seconds']} s")
+            if "mem_mb" not in info:
+                box.label(text="Older field format: slice again for 1/4 the memory", icon="INFO")
+            if mem > LARGE_FIELD_MB:
+                sub = box.column(align=True)
+                sub.alert = True
+                _wrap(sub, context, f"Large field ({_fmt_mb(mem)}). A coarser Resolution "
+                                    "uses less: memory grows with 1/resolution².")
             if obj.name in STALE:
                 box.alert = True
                 box.label(text="Mesh changed: slice again", icon="ERROR")
@@ -443,14 +492,22 @@ class FDMSF_PT_main(bpy.types.Panel):
             layout.prop(props, "diagnostic")
 
 
+def present_settings(ng, keys):
+    """The keys whose setting exists in this group; older files lack newer ones."""
+    return [k for k in keys if k in ng.nodes]
+
+
 def _settings_panel(title, keys, closed):
     def draw(self, context):
         layout = self.layout
         layout.use_property_split = True
         layout.use_property_decorate = False
         ng = active_settings(context)
-        for k in keys:
+        shown = present_settings(ng, keys)
+        for k in shown:
             layout.prop(core.setting_socket(ng, k), "default_value", text=LABELS[k])
+        if len(shown) < len(keys):  # sliced before these settings existed
+            layout.label(text="Slice again to enable", icon="INFO")
     return type(f"FDMSF_PT_{title.replace(' ', '_').lower()}", (bpy.types.Panel,), {
         "bl_space_type": "VIEW_3D", "bl_region_type": "UI", "bl_category": "FDM",
         "bl_parent_id": "FDMSF_PT_main", "bl_label": title,
@@ -460,7 +517,7 @@ def _settings_panel(title, keys, closed):
 
 
 classes = [FDMSF_Props, FDMSF_OT_slice, FDMSF_OT_filament_preset, FDMSF_OT_make_unique,
-           FDMSF_OT_remove, FDMSF_PT_main] + [_settings_panel(*g) for g in GROUPS]
+           FDMSF_OT_remove, FDMSF_OT_use_mm, FDMSF_PT_main] + [_settings_panel(*g) for g in GROUPS]
 
 
 def register():

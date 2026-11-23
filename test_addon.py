@@ -53,6 +53,27 @@ for _name, _vals in core.FILAMENT_PRESETS.items():            # every preset app
     for _k, _v in _vals.items():
         _got = core.setting_socket(g1, _k).default_value
         assert core.np.allclose(list(_got) if isinstance(_v, tuple) else _got, _v, atol=1e-6), (_name, _k)
+# a file sliced before the filler settings existed: the panel draws, a preset upgrades the group
+for _k in core.FILLER:
+    g1.nodes.remove(g1.nodes[_k])
+    g1.interface.remove(next(i for i in g1.interface.items_tree if i.name == _k))
+
+
+class _Layout:
+    def __init__(self): self.props, self.labels = [], []
+    def prop(self, sock, *a, **k): self.props.append(k["text"])
+    def label(self, **k): self.labels.append(k["text"])
+
+
+class _Ctx: active_object = o1
+
+
+_panel = next(c for c in A.classes if c.__name__ == "FDMSF_PT_filler")
+_self = type("P", (), {"layout": _Layout()})()
+_panel.draw(_self, _Ctx)
+assert not _self.layout.props and _self.layout.labels == ["Slice again to enable"], _self.layout.__dict__
+assert bpy.ops.fdm_sf.filament_preset(preset="WOOD_FILL") == {"FINISHED"}
+assert abs(core.setting_socket(g1, "grain").default_value - core.FILAMENT_PRESETS["WOOD_FILL"]["grain"]) < 1e-6
 assert bpy.ops.fdm_sf.filament_preset(preset="PETG") == {"FINISHED"}
 assert bpy.ops.fdm_sf.make_unique() == {"FINISHED"}
 assert core.settings_of(core.fdm_material(o1)) is not core.settings_of(core.fdm_material(o2))
@@ -64,6 +85,12 @@ assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni), (nm, ni, len
 # field textures: packed by default, external EXRs named after .blend + object
 imgs = core.field_images(core.fdm_material(o1))
 assert set(imgs) == {"atlas", "index"} and all(i.packed_file for i in imgs.values()), imgs
+# four field blocks per atlas texel (RGBA), index exact on the GPU, real memory reported
+assert imgs["atlas"].alpha_mode == "CHANNEL_PACKED" and imgs["atlas"].channels == 4
+assert not imgs["index"].use_half_precision, "index must be full precision right after slicing"
+w, h = imgs["atlas"].size
+assert w * h * core.ATLAS_CH >= o1["fdm_sf"]["blocks"] * (core.BLOCK + 2) ** 2
+assert o1["fdm_sf"]["mem_mb"] >= w * h * 16 / 1e6 - 0.1, dict(o1["fdm_sf"])
 sc.fdm_sf.storage = "EXTERNAL"
 assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni)
@@ -111,6 +138,42 @@ assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 o2.location.x += 0.01; bpy.context.view_layer.update(); A._check_dirty(); assert o2.name not in A.STALE
 o2.data.vertices[0].co.z += 0.001; o2.data.update(); bpy.context.view_layer.update(); A._check_dirty()
 assert o2.name in A.STALE, "geometry edit not detected"
+# ...and still flagged after saving like that and reopening
+assert all(not i.use_half_precision for k, i in core.field_images(core.fdm_material(o2)).items()
+           if k == "index"), "index must be full precision (half floats break EEVEE lookups)"
+bpy.ops.wm.save_mainfile()
+bpy.ops.wm.open_mainfile(filepath=bpy.data.filepath)
+o2 = bpy.data.objects["Sphere"]
+A._check_dirty()
+assert o2.name in A.STALE, "edit saved after slicing not detected on reopen"
+# "Part.001" and "Part_001" clean to the same name: their external EXRs must differ
+sc = bpy.context.scene
+sc.fdm_sf.storage = "EXTERNAL"
+parts = []
+for n, x in (("Part.001", 0), ("Part_001", 30)):
+    bpy.ops.mesh.primitive_cube_add(size=10, location=(x, -40, 5))
+    bpy.context.object.name = n
+    parts.append(bpy.context.object)
+for o in bpy.data.objects: o.select_set(o in parts)
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
+pa, pb = (core.field_images(core.fdm_material(o))["atlas"].filepath for o in parts)
+assert pa != pb, (pa, pb)
+# a mesh without faces fails on its own; the rest of the selection is still sliced
+me = bpy.data.meshes.new("Edges")
+me.from_pydata([(0, 0, 0), (1, 0, 1)], [(0, 1)], [])
+edges = bpy.data.objects.new("Edges", me)
+sc.collection.objects.link(edges)
+for o in bpy.data.objects: o.select_set(o is edges or o is parts[0])
+parts[0]["fdm_sf"] = dict(parts[0]["fdm_sf"], seconds=-1.0)
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
+assert parts[0]["fdm_sf"]["seconds"] >= 0, "good object was not sliced"
+assert "fdm_sf" not in edges and core.phong_modifier(edges) is None
+for o in bpy.data.objects: o.select_set(o is edges)
+try:
+    bpy.ops.fdm_sf.slice()
+    raise AssertionError("slicing only a faceless mesh should fail")
+except RuntimeError as e:
+    assert "no faces" in str(e), e
 # the modal operator's job: fields on a worker thread, Esc, one bad object among good ones
 import time
 def run(job):
@@ -176,5 +239,12 @@ paint = bpy.data.materials.new("Paint")
 solo.material_slots[0].material = paint                       # object-linked, replaces FDM
 core.remove_from(solo)
 assert [(s.link, s.material) for s in solo.material_slots] == [("OBJECT", paint)]
+scn = bpy.context.scene
+scn.fdm_sf.units = "SCENE"                                    # one-click fix for mm data at scale 1
+bpy.ops.object.select_all(action="DESELECT")
+bpy.context.view_layer.objects.active = None
+solo.select_set(True)
+assert [o.name for o in A._selected_meshes(bpy.context, None)] == ["Solo"]
+assert bpy.ops.fdm_sf.use_mm() == {"FINISHED"} and scn.fdm_sf.units == "MM"
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()

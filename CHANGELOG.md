@@ -22,9 +22,24 @@ section below as the GitHub release notes.
   *External EXR Files* keeps the previous behaviour.
 - **Remove FDM Material** (× next to the slice info): restores the object's own materials
   and removes the FDM Phong modifier. Python: `remove_from(obj)`.
+- **Use 1 Unit = 1 mm** button in the oversize warning: when a selected mesh would print
+  over 2 m with *Scene Units* (typically an STL/3MF imported at scale 1), one click sets
+  *Model Units* to *1 Unit = 1 mm*. The warning now checks the whole selection, not only
+  the active object.
 - CI on Blender 4.2 LTS and 5.2 LTS; tagged versions build and publish the zips.
+- `pytest` suite for the field maths in `core.py` (`build_fields`, `lookup`,
+  `phong_points`, `self_check`), runnable without Blender and run in CI.
 
 ### Changed
+- **Field textures take a quarter of the memory.** Blender holds every float image as
+  RGBA float32, so the old 1-channel atlas wasted three of four channels. Four field
+  blocks now share each texel. A 150 mm cube: atlas 338 MB → 84 MB in RAM; Blender's
+  process memory after a render 551 → 291 MB (Cycles), 722 → 550 MB (EEVEE). Renders are
+  unchanged. Objects sliced before keep working; slice again to get the smaller format.
+- The panel shows the real memory of the field textures (it showed the half-float file
+  size, about 1/8 of the RAM used) and warns above 1 GB.
+- Dev scripts (`slicefield.py`, `render_tests.py`, `gallery.py`, `wheels.py`) moved to
+  `tools/`; run them as `tools/<name>.py`.
 - Slicing no longer freezes Blender. The field computation runs on a worker thread while
   the panel and status bar show progress; the view can still be navigated and **Esc**
   cancels. One object that fails to slice no longer stops the others; scripts
@@ -44,6 +59,18 @@ section below as the GitHub release notes.
   blend-relative paths.
 - Slicing again (also after renaming the object) no longer leaves orphaned field
   images behind.
+- EEVEE and the viewport showed perimeter lines in the wrong places on parts with more
+  than 2048 field blocks (e.g. a 150 mm cube): Blender uploaded the block index as half
+  floats. The index is now full precision; older files are fixed when opened.
+- Objects whose names differ only in punctuation (`Part.001`, `Part_001`) overwrote each
+  other's external field EXRs.
+- One object that cannot be sliced (no faces, linked from a library, too large) no longer
+  cancels the whole selection with a Python traceback: the others are sliced and the
+  failure is reported per object.
+- "Mesh changed: slice again" now also shows after reopening a file whose mesh was
+  edited after slicing.
+- Very large parts fail with a clear message instead of a field index wider than the
+  GPU texture limit.
 
 ## [0.2.0]
 

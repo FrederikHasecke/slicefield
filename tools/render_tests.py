@@ -1,6 +1,6 @@
 """Render product + macro views of each mesh in a scene with the slice-field material.
 
-    blender -b scene.blend --python render_tests.py -- \
+    blender -b scene.blend --python tools/render_tests.py -- \
         [--objects A,B] [--samples 128] [--res 1000] [--macro "0.5,0.5;0.4,0.65"] \
         [--macro-dist 0.016] [--diagnostic] [--out DIR]
 Meshes must be in print orientation (+Z = build direction, real size). Renders and
@@ -20,7 +20,7 @@ import slicefield  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 arg = lambda k, d: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
-ROOT = os.path.abspath(arg("--out", os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")))
+ROOT = os.path.abspath(arg("--out", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "out")))
 OUT = os.path.join(ROOT, "renders")
 FIELDS = os.path.join(ROOT, "fields")
 os.makedirs(OUT, exist_ok=True)
