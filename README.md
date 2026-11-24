@@ -12,9 +12,10 @@ attributes, no remeshing, no changes to your mesh.
 
 ![Parts on a plate: dome, cone, cylinder, stepped pyramid, two ramps](docs/images/hero_plate.jpg)
 
-Built for product shots of printed parts, model listings and print-shop catalogues, maker
-videos and explainers: anywhere a smooth CAD render looks wrong and a photo of the real print
-is not an option yet.
+Made for artists and makers: product shots of printed parts, model listings, maker videos and
+explainers. It also holds up in the close-ups where a smooth CAD render gives itself away:
+rapid-prototype reviews, design visualization, and robotics and simulation scenes, like a
+gripper camera looking at a printed fixture from a few centimetres away.
 
 - **Sliced, not faked.** Each part is sliced like a real print. Layer steps follow the
   geometry: fine on steep walls, wide treads on shallow slopes, perimeters and infill on flat
@@ -28,6 +29,8 @@ is not an option yet.
 - **Cycles and EEVEE.** A regular node material with live settings, shared across objects or
   per object, plus a Diagnostic View that shows what the shader sees.
 - **Your mesh stays yours.** The original materials come back with one click.
+- **Scriptable.** `apply_to(obj)` from Python and headless slicing and rendering, for batch
+  renders and pipelines.
 
 ![Silk PLA and Translucent PETG vases, backlit](docs/images/hero_vases.jpg)
 
