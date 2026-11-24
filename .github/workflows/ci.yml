@@ -90,6 +90,20 @@ jobs:
       - name: Add-on test
         run: blender -b --factory-startup --python-exit-code 1 --python test_addon.py
 
+      # References exist for one Blender version only: renders differ between releases.
+      - name: Render regression check
+        if: matrix.blender == '5.2'
+        run: |
+          sudo apt-get install -yq libegl-mesa0 libgl1-mesa-dri  # EEVEE on llvmpipe
+          SF_THREADS=4 tools/check.sh render
+
+      - name: Upload renders
+        if: failure() && matrix.blender == '5.2'
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-check
+          path: out/render_check/renders
+
   build:
     name: Build extension zips
     needs: test

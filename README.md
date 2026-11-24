@@ -81,13 +81,17 @@ sparse EXR atlas and sampled where treads exist; perimeters and infill come from
 ## Development
 
 `fdm_slicefield/` is the extension (`core.py`: fields and material, `__init__.py`: N-panel),
-`tests/` the Blender-free pytest suite, `tools/` the dev scripts. Fetch the shapely wheels once,
-then run the checks through `tools/check.sh`:
+`tests/` the Blender-free pytest suite and the render regression check, `tools/` the dev
+scripts. Fetch the shapely wheels once, then run the checks through `tools/check.sh`:
 
 ```bash
 python3 tools/wheels.py download && python3 tools/wheels.py vendor --python 3.13
 tools/check.sh            # core + in-Blender field check; `addon` adds test_addon.py
+tools/check.sh render     # small Cycles + EEVEE renders vs tests/render/ref (CPU only)
 ```
+
+After an intended change to the look, `tools/check.sh render --update` rewrites the references
+(Blender 5.2, the version CI compares on); commit them with the change.
 
 Scripting: `import slicefield; slicefield.apply_to(obj, h=0.2)` (with `tools/` on `sys.path`).
 Headless slicing and renders: `tools/slicefield.py` and `tools/render_tests.py`, see their
