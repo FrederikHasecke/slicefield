@@ -6,30 +6,22 @@ section below as the GitHub release notes.
 
 ## [Unreleased]
 
-### Changed
-- **Translucent PETG** now uses a new **Transmission** setting (Filament panel, default 0)
-  instead of subsurface alone, so light passes through thin walls and edges. Every preset
-  resets it. Objects sliced with an older version keep the old material until sliced again.
-
-### Fixed
-- Triangle-shaped patches in the glossy highlights of coarse smooth meshes (a zigzag
-  boundary across slow slopes, vertical streaks at seam zits). A tread's mirror ray that
-  would dip below the surface is now blended to the smooth surface normal in the shader,
-  so Cycles no longer bends the normal per facet of the render mesh. Objects sliced with
-  an older version keep the old material until sliced again.
+## [0.3.0] - 2026-11-24
 
 ### Added
 - **Seam** (*Set before slicing*): *Rear*, *Aligned* (default) or *Random*, chosen per
   loop from the slice. Walls get a small zit at the seam, varying per layer; Diagnostic
   View shows it in yellow. Each slice adds a third field texture (`_seam.exr`, the index's
-  size: as much memory again as the index, counted in the panel's MB). Objects sliced with an older version show no seam until sliced again.
+  size: as much memory again as the index, counted in the panel's MB). Objects sliced
+  with an older version show no seam until sliced again.
   Python: `apply_to(obj, seam="REAR")`, `build_fields` now also returns the seam texture.
 - Filament presets: Carbon Fibre, Translucent PETG, Wood Fill and TPU. Translucent PETG
   and TPU set roughness and subsurface only. Carbon Fibre and Wood Fill also set Color and
   the new filler look below; every preset resets the filler look to off.
 - **Filler** settings (Filament-filled looks): Particles and Particle Size (fibre or
   sawdust flecks), Fibre Streaks (fine lines along the extrusion, tinting and tilting the
-  normal), Tone Variation (varies along each bead, independent per layer and road) and Glints (sparse specular flecks).
+  normal), Tone Variation (varies along each bead, independent per layer and road) and
+  Glints (sparse specular flecks).
   All default to 0, which renders exactly as before at the same cost. Older files keep
   their material until sliced again; the preset menu adds the settings to an older
   settings group.
@@ -48,6 +40,9 @@ section below as the GitHub release notes.
   `phong_points`, `self_check`), runnable without Blender and run in CI.
 
 ### Changed
+- **Translucent PETG** now uses a new **Transmission** setting (Filament panel, default 0)
+  instead of subsurface alone, so light passes through thin walls and edges. Every preset
+  resets it. Objects sliced with an older version keep the old material until sliced again.
 - **Field textures take a quarter of the memory.** Blender holds every float image as
   RGBA float32, so the old 1-channel atlas wasted three of four channels. Four field
   blocks now share each texel. A 150 mm cube: atlas 338 MB → 84 MB in RAM; Blender's
@@ -67,11 +62,17 @@ section below as the GitHub release notes.
   and restored by *Remove*.
 
 ### Fixed
+- Triangle-shaped patches in the glossy highlights of coarse smooth meshes (a zigzag
+  boundary across slow slopes, vertical streaks at seam zits). A tread's mirror ray that
+  would dip below the surface is now blended to the smooth surface normal in the shader,
+  so Cycles no longer bends the normal per facet of the render mesh. Objects sliced with
+  an older version keep the old material until sliced again.
 - Slicing used the viewport modifier settings, so a Subdivision with Levels Viewport 1 and
   Render 2 was sliced coarser than Cycles renders it. Slicing now evaluates the mesh with
-  each modifier's render settings (Levels Render, *Show in Render*) and restores the viewport
-  settings afterwards (the staleness check ignores these temporary edits). Objects sliced before this fix show as stale only if their viewport
-  and render settings differ; slice again to update.
+  each modifier's render settings (Levels Render, *Show in Render*) and restores the
+  viewport settings afterwards (the staleness check ignores these temporary edits). Objects
+  sliced before this fix show as stale only if their viewport and render settings differ;
+  slice again to update.
 - Linked duplicates (Alt+D, shared mesh) shared one FDM material, so all of them showed
   the fields of whichever was sliced last. Each object now gets its own. In 0.2.0 files,
   slicing again or removing one duplicate leaves the others' material in place.
