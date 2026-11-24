@@ -39,9 +39,11 @@ UPDATE = "--update" in argv
 RES = (160, 120)
 
 # Tolerances on images box-filtered 2x2 (display values 0..1): mean absolute difference,
-# and the share of pixels whose largest channel difference exceeds BAD_DIFF.
-# Diagnostic View is emission only, so it is nearly noise-free.
-TOL = {"shaded": (0.010, 0.010), "diag": (0.003, 0.002)}
+# and the share of pixels whose largest channel difference exceeds BAD_DIFF. Renders on the
+# CI runner matched local ones exactly, so these only leave room for float noise; a 20%
+# relief change moves the shaded views by 0.0004-0.003. A new Blender 5.2 patch release or
+# Mesa version can shift them: look at the diffs, then --update.
+TOL = {"shaded": (0.0005, 0.002), "diag": (0.0005, 0.001)}
 BAD_DIFF = 0.1
 
 
@@ -203,8 +205,8 @@ def main():
         mad, bad, d = compare(new, ref)
         tol_mad, tol_bad = TOL[kind]
         ok = mad <= tol_mad and bad <= tol_bad
-        print(f"RENDER-CHECK {'ok  ' if ok else 'FAIL'} {name}: mean diff {mad:.4f} "
-              f"(max {tol_mad}), pixels off {bad:.4f} (max {tol_bad})")
+        print(f"RENDER-CHECK {'ok  ' if ok else 'FAIL'} {name}: mean diff {mad:.5f} "
+              f"(max {tol_mad}), pixels off {bad:.5f} (max {tol_bad})")
         if not ok:
             failed.append(name)
             if d is not None:
