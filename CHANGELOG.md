@@ -6,6 +6,11 @@ section below as the GitHub release notes.
 
 ## [Unreleased]
 
+### Added
+- Render regression check (`tools/check.sh render`, run in CI on Blender 5.2): a fixed scene
+  rendered small with Cycles and EEVEE on the CPU, compared with reference images in
+  `tests/render/ref/`.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added

@@ -34,12 +34,16 @@
   - `tools/check.sh core`: pytest, field maths without Blender.
   - `tools/check.sh fast` (default): `core` plus `--check` in Blender.
   - `tools/check.sh addon`: `fast` plus manifest validation and `test_addon.py`.
+  - `tools/check.sh render`: render regression check, Cycles on the CPU and EEVEE on
+    Mesa's software OpenGL (no GPU), about 30 s.
   - `tools/check.sh run CMD...`: any other heavy job (a render) under the same cap.
 - Pick the smallest tier that could refute the claim, and run it once when the
   change is finished, not after each edit:
   - docs, comments, CI, tooling: no check, or `core` for a `tests/` change.
   - `core.py` field maths: `core` while iterating, `fast` at the end.
   - Blender API use (`__init__.py`, nodes, materials, images, packing): `addon` once.
+  - shader, material or field layout: `render`. A failure that is the intended effect:
+    `tools/check.sh render --update`, look at the changed references, commit them.
   - shader or look: one `tools/render_tests.py` render (one object, low
     resolution and samples) through `check.sh run`, on the GPU. Full renders,
     multi-object scenes and gallery sheets only on request (README images are
