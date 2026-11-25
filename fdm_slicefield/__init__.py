@@ -1,4 +1,4 @@
-"""FDM SliceField: N-panel (3D Viewport > Sidebar > FDM) for the slice-field material."""
+"""SliceField: N-panel (3D Viewport > Sidebar > SliceField) for the slice-field material."""
 import textwrap
 import threading
 import traceback
@@ -390,7 +390,7 @@ class FDMSF_OT_make_unique(bpy.types.Operator):
 
 class FDMSF_OT_remove(bpy.types.Operator):
     bl_idname = "fdm_sf.remove"
-    bl_label = "Remove FDM Material"
+    bl_label = "Remove SliceField Material"
     bl_description = ("Restore the selected objects' own materials and remove the FDM Phong "
                       "modifier")
     bl_options = {"REGISTER", "UNDO"}
@@ -444,8 +444,8 @@ def _wrap(layout, context, text):
 
 
 class FDMSF_PT_main(bpy.types.Panel):
-    bl_space_type, bl_region_type, bl_category = "VIEW_3D", "UI", "FDM"
-    bl_label = "FDM SliceField"
+    bl_space_type, bl_region_type, bl_category = "VIEW_3D", "UI", "SliceField"
+    bl_label = "SliceField"
 
     def draw(self, context):
         layout = self.layout
@@ -534,7 +534,7 @@ def _settings_panel(title, keys, closed):
         if len(shown) < len(keys):  # sliced before these settings existed
             layout.label(text="Slice again to enable", icon="INFO")
     return type(f"FDMSF_PT_{title.replace(' ', '_').lower()}", (bpy.types.Panel,), {
-        "bl_space_type": "VIEW_3D", "bl_region_type": "UI", "bl_category": "FDM",
+        "bl_space_type": "VIEW_3D", "bl_region_type": "UI", "bl_category": "SliceField",
         "bl_parent_id": "FDMSF_PT_main", "bl_label": title,
         "bl_options": {"DEFAULT_CLOSED"} if closed else set(),
         "poll": classmethod(lambda cls, context: active_settings(context) is not None),
