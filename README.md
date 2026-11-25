@@ -66,7 +66,14 @@ The steps from STL to a printed look, in Cycles on the GPU with an HDRI:
 
 ![Benchy hull and cabin at macro distance: layer steps, beads and the seam](docs/images/benchy_macro.jpg)
 
+https://github.com/user-attachments/assets/e3fa7519-f6c7-42f4-9ab0-2214bb6a9ef8
+
+<details>
+<summary>Preview loop, if the video does not load</summary>
+
 ![Tutorial video preview: filament presets](docs/images/benchy_preview.webp)
+
+</details>
 
 The scene and frames come from `tools/benchy_demo.py` (1920×1080, 128 samples, denoised, 1.5 h on one RTX 3080 Ti for
 the 780 frames, plus 30 s of slicing);
