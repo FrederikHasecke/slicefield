@@ -38,6 +38,8 @@ jobs:
             python: "3.11"
           - blender: "5.2"   # current LTS, Python 3.13
             python: "3.13"
+          - blender: "5.3"   # latest release, Python 3.13
+            python: "3.13"
     steps:
       - uses: actions/checkout@v4
 

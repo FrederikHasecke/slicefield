@@ -48,7 +48,7 @@
     resolution and samples) through `check.sh run`, on the GPU. Full renders,
     multi-object scenes and gallery sheets only on request (README images are
     requested work: GPU, see above).
-- CI runs the full set on Blender 4.2 and 5.2; leave the matrix, the manifest wheel
+- CI runs the full set on Blender 4.2, 5.2 and 5.3; leave the matrix, the manifest wheel
   list (`tools/wheels.py download` rewrites it; CI fails when the committed one
   differs) and re-runs of an unchanged tier to CI. The local Blender is 5.2: a
   Blender API change is reported as checked on 5.2 only.
