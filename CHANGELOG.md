@@ -6,6 +6,10 @@ section below as the GitHub release notes.
 
 ## [Unreleased]
 
+### Changed
+- The N-panel tab, panel title and add-on name are now "SliceField" instead of "FDM". Data-block
+  names (node group, modifier, materials) are unchanged, so older files open as before.
+
 ### Added
 - Render regression check (`tools/check.sh render`, run in CI on Blender 5.2): a fixed scene
   rendered small with Cycles and EEVEE on the CPU, compared with reference images in
