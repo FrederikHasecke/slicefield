@@ -34,7 +34,13 @@ Build the release zips with:
 blender -b --command extension build --source-dir fdm_slicefield --output-dir dist --split-platforms
 ```
 
-User-visible changes get an entry under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
+Commits are [Conventional Commits](https://www.conventionalcommits.org) (`feat:` minor, `fix:`
+patch, `type!:` major; `docs`, `test`, `refactor`, `ci`, `chore` do not release), and CI rejects
+other subjects on a PR. Put what a user should know in the `feat:`/`fix:` subject: only subjects reach the changelog. release-please
+keeps a release PR open on `main` that bumps the manifest version and writes
+[CHANGELOG.md](CHANGELOG.md); merging it tags and publishes the release. Do not edit the
+changelog, the manifest version or tags by hand. To force a version, add a `Release-As: X.Y.Z`
+footer to a commit.
 
 ## Scripting and headless runs
 
