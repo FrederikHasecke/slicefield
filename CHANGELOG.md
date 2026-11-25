@@ -17,16 +17,20 @@ section below as the GitHub release notes.
   texture is still written (all empty), so the field layout is unchanged.
 - `tools/benchy_demo.py` and `tools/benchy_video.py`: a 3DBenchy tutorial scene (STL import,
   millimetre units, slicing, six filament presets, four HDRI lights, macro) rendered with Cycles
-  on the GPU, and the captioned video. README tutorial section with stills.
+  on the GPU, and the captioned video, embedded in the README quick start.
 - Render regression check (`tools/check.sh render`, run in CI on Blender 5.2): a fixed scene
   rendered small with Cycles and EEVEE on the CPU, compared with reference images in
   `tests/render/ref/`.
 
 ### Changed
+- README reorganised for users: download link and install at the top, one gallery, Blender
+  4.2–5.3 badge. Developer setup, Diagnostic View and the *FDM Phong* details moved to
+  `CONTRIBUTING.md`; known limitations live in the issue tracker. `docs/DESIGN.md` keeps the
+  current model only.
 - The N-panel tab, panel title and add-on name are now "SliceField" instead of "FDM". Data-block
   names (node group, modifier, materials) are unchanged, so older files open as before.
-- The Slice & Apply tooltip and the README explain the *FDM Phong* modifier that slicing adds
-  and why it has to stay.
+- The Slice & Apply tooltip, the README and `CONTRIBUTING.md` explain the *FDM Phong* modifier
+  that slicing adds and why it has to stay.
 
 ### Fixed
 - Blender 5.3: the layer and bead relief was missing (flat, evenly lit surface in Cycles and
@@ -68,6 +72,10 @@ section below as the GitHub release notes.
   `phong_points`, `self_check`), runnable without Blender and run in CI.
 
 ### Changed
+- README reorganised for users: download link and install at the top, one gallery, Blender
+  4.2–5.3 badge. Developer setup, Diagnostic View and the *FDM Phong* details moved to
+  `CONTRIBUTING.md`; known limitations live in the issue tracker. `docs/DESIGN.md` keeps the
+  current model only.
 - **Translucent PETG** now uses a new **Transmission** setting (Filament panel, default 0)
   instead of subsurface alone, so light passes through thin walls and edges. Every preset
   resets it. Objects sliced with an older version keep the old material until sliced again.
