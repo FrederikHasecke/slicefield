@@ -11,6 +11,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fdm_slicefield.core import *  # noqa: E402,F401,F403
+from fdm_slicefield.bake import bake_pbr  # noqa: E402,F401
 from fdm_slicefield.core import main  # noqa: E402
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import traceback
 import bpy
 from bpy.app.handlers import persistent
 
-from . import core
+from . import bake, core
 
 # (panel title, setting keys, closed by default)
 GROUPS = [
@@ -147,13 +147,22 @@ class FDMSF_Props(bpy.types.PropertyGroup):
         description="Cycles samples per texel; more smooths the bead lines in each texel")
     bake_uv: bpy.props.EnumProperty(
         name="UV Map", default="NEW",
-        items=[("NEW", "New (Smart UV Project)", f'Unwrap into a "{core.BAKE_UV}" UV map; later '
+        items=[("NEW", "New (Smart UV Project)", f'Unwrap into a "{bake.BAKE_UV}" UV map; later '
                                                  "bakes at the same size reuse it"),
                ("ACTIVE", "Active UV Map", "Bake into the mesh's active UV map (no overlaps)")],
         description="Where the baked maps are laid out")
     bake_dir: bpy.props.StringProperty(
         name="Folder", default="//textures/", subtype="DIR_PATH",
         description="Folder for the PNG maps (// is the .blend's folder)")
+    bake_source: bpy.props.EnumProperty(
+        name="Source", default="LOOK",
+        items=[("LOOK", "SliceField Look", "The SliceField look as sliced, without your material "
+                                           "edits"),
+               ("MATERIAL", "Object's Materials", "What the object's material slots show: your "
+                                                  "edits, mixes and paint over the look. Shaders "
+                                                  "without base colour (Transparent, ...) bake "
+                                                  "as black")],
+        description="What to bake")
     bake_directx: bpy.props.BoolProperty(
         name="DirectX Normal Map", default=False,
         description="Also write <object>_normal_dx.png with Y flipped, for Unreal Engine")
@@ -434,50 +443,126 @@ class FDMSF_OT_remove(bpy.types.Operator):
 TEXELS_PER_LAYER = 3  # fewer and the baked normal map loses the layer lines
 
 
+BAKE_JOB = None  # the running background bake, for the panel
+
+
 class FDMSF_OT_bake_pbr(bpy.types.Operator):
     bl_idname = "fdm_sf.bake_pbr"
     bl_label = "Bake PBR Maps"
-    bl_description = ("Bake the selected sliced objects' look into base colour, roughness and "
-                      "normal maps (PNG) with Cycles, and make a plain <object> PBR material from "
-                      "them for export (glTF, FBX, USD). Blender is busy until it finishes")
+    bl_description = ("Bake the selected sliced objects into base colour, roughness, normal (and "
+                      "metallic) PNG maps with Cycles, in a second Blender, and make a plain "
+                      "<object> PBR material from them for export (glTF, FBX, USD). Esc cancels")
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
     def poll(cls, context):
-        return JOB is None and any(o.type == "MESH" and o.get("fdm_sf")
-                                   for o in context.selected_objects)
+        return JOB is None and BAKE_JOB is None and any(
+            o.type == "MESH" and o.get("fdm_sf") for o in context.selected_objects)
 
-    def execute(self, context):
+    def _start(self, context):
         props = context.scene.fdm_sf
         if props.bake_dir.startswith("//") and not bpy.data.filepath:
             self.report({"ERROR"}, "Save the .blend first, or pick an absolute folder")
-            return {"CANCELLED"}
+            return None
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
-        objs = [o for o in context.selected_objects if o.type == "MESH" and o.get("fdm_sf")]
-        size, done = int(props.bake_size), []
+        return [o for o in context.selected_objects if o.type == "MESH" and o.get("fdm_sf")]
+
+    def _kw(self, context):
+        props = context.scene.fdm_sf
+        return dict(size=int(props.bake_size), samples=props.bake_samples,
+                    directx=props.bake_directx, uv=props.bake_uv, source=props.bake_source)
+
+    def execute(self, context):  # scripts / redo: in this Blender, synchronously
+        objs = self._start(context)
+        if objs is None:
+            return {"CANCELLED"}
+        results, failed = {}, []
         for obj in objs:
             try:
-                res = core.bake_pbr(obj, props.bake_dir, size=size, samples=props.bake_samples,
-                                    directx=props.bake_directx, uv=props.bake_uv)
+                results[obj.name] = bake.bake_pbr(obj, context.scene.fdm_sf.bake_dir,
+                                                  **self._kw(context))
             except Exception as e:
                 if not isinstance(e, RuntimeError):
                     traceback.print_exception(e)
-                self.report({"WARNING"}, f"{obj.name}: {e}")
-                continue
-            done.append(obj.name)
-            t, h = res["texel_mm"], obj["fdm_sf"]["h"]
+                failed.append(f"{obj.name}: {e}")
+        return self._report(context, results, failed, cancelled=False)
+
+    def invoke(self, context, event):
+        global BAKE_JOB
+        objs = self._start(context)
+        if objs is None:
+            return {"CANCELLED"}
+        try:
+            job = bake.BakeJob(objs, context.scene.fdm_sf.bake_dir, **self._kw(context))
+        except Exception as e:  # saving the copy or starting the worker failed
+            traceback.print_exception(e)
+            self.report({"ERROR"}, f"Could not start the bake: {e}")
+            return {"CANCELLED"}
+        if job.proc is None:  # nothing could be baked
+            return self._report(context, {}, job.failed, cancelled=False)
+        BAKE_JOB = job
+        wm = context.window_manager
+        self._timer = wm.event_timer_add(0.2, window=context.window)
+        wm.modal_handler_add(self)
+        self._status(context)
+        return {"RUNNING_MODAL"}
+
+    def modal(self, context, event):
+        if event.type == "ESC" and event.value == "PRESS":
+            BAKE_JOB.cancel()
+            return self._end(context, cancelled=True)
+        if event.type == "TIMER":
+            if not BAKE_JOB.running():
+                return self._end(context, cancelled=False)
+            self._status(context)
+        elif event.type in NAV_EVENTS:
+            return {"PASS_THROUGH"}  # look around while it bakes; edits wait
+        return {"RUNNING_MODAL"}
+
+    def cancel(self, context):  # Blender aborts the modal, e.g. on file load
+        if BAKE_JOB:
+            BAKE_JOB.cancel()
+            self._end(context, cancelled=True)
+
+    def _status(self, context):
+        context.workspace.status_text_set(
+            f"Baking {BAKE_JOB.current or 'starting'}: {BAKE_JOB.progress * 100:.0f}%   "
+            "Esc: cancel")
+        _redraw()
+
+    def _end(self, context, cancelled):
+        global BAKE_JOB
+        job, BAKE_JOB = BAKE_JOB, None
+        context.window_manager.event_timer_remove(self._timer)
+        context.workspace.status_text_set(None)
+        _redraw()
+        results = {} if cancelled else job.finish()
+        return self._report(context, results, job.failed, cancelled)
+
+    def _report(self, context, results, failed, cancelled):
+        for msg in failed:
+            self.report({"WARNING"}, msg)
+        size = int(context.scene.fdm_sf.bake_size)
+        for name, res in results.items():
+            if res["unsupported"]:
+                self.report({"WARNING"}, f"{name}: baked as black (no base colour): "
+                                         + ", ".join(res["unsupported"]))
+            t, h = res["texel_mm"], bpy.data.objects[name]["fdm_sf"]["h"]
             if t and t > h / TEXELS_PER_LAYER:
                 need = 1 << math.ceil(math.log2(size * t * TEXELS_PER_LAYER / h))
                 fix = (f"{need} px would show them" if need <= 8192 else
                        "unwrap it with fewer islands and bake into the Active UV Map")
-                self.report({"WARNING"}, f"{obj.name}: {t:.3f} mm per texel, too coarse for "
+                self.report({"WARNING"}, f"{name}: {t:.3f} mm per texel, too coarse for "
                                          f"{h:.2f} mm layers; {fix}")
-        if not done:
+        if cancelled:
+            self.report({"WARNING"}, "Bake cancelled")
+            return {"CANCELLED"}
+        if not results:
             self.report({"ERROR"}, "Nothing baked")
             return {"CANCELLED"}
-        self.report({"INFO"}, f"Baked to {props.bake_dir}: material(s) "
-                              + ", ".join(f'"{n} PBR"' for n in done))
+        self.report({"INFO"}, f"Baked to {context.scene.fdm_sf.bake_dir}: material(s) "
+                              + ", ".join(f'"{n} PBR"' for n in results))
         return {"FINISHED"}
 
 
@@ -602,10 +687,15 @@ class FDMSF_PT_bake(bpy.types.Panel):
         layout.use_property_split = True
         layout.use_property_decorate = False
         props = context.scene.fdm_sf
-        for key in ("bake_size", "bake_samples", "bake_uv", "bake_dir", "bake_directx"):
+        for key in ("bake_source", "bake_size", "bake_samples", "bake_uv", "bake_dir",
+                    "bake_directx"):
             layout.prop(props, key)
-        n = sum(o.type == "MESH" and bool(o.get("fdm_sf")) for o in context.selected_objects)
-        layout.operator("fdm_sf.bake_pbr", text=f"Bake PBR Maps ({n})", icon="TEXTURE")
+        if BAKE_JOB:
+            layout.progress(factor=BAKE_JOB.progress, type="BAR",
+                            text=f"{BAKE_JOB.current or 'Starting'}, Esc cancels")
+        else:
+            n = sum(o.type == "MESH" and bool(o.get("fdm_sf")) for o in context.selected_objects)
+            layout.operator("fdm_sf.bake_pbr", text=f"Bake PBR Maps ({n})", icon="TEXTURE")
         _wrap(layout, context, 'Put the "<object> PBR" material in the slot before exporting.')
 
 

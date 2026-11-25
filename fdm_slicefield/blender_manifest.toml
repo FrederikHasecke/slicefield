@@ -27,7 +27,7 @@ wheels = [
 ]
 
 [permissions]
-files = "Writes slice-field EXR textures next to the .blend"
+files = "Writes slice-field EXR textures and baked PBR maps"
 
 [build]
 paths_exclude_pattern = ["__pycache__/", "/.git/", "*.blend1"]
