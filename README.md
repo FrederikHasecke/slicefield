@@ -1,139 +1,117 @@
 # SliceField: realistic 3D-print shader for Blender
 
 [![Latest release](https://img.shields.io/github/v/release/FrederikHasecke/slicefield?label=release)](https://github.com/FrederikHasecke/slicefield/releases/latest)
-[![Blender 4.2+](https://img.shields.io/badge/Blender-4.2%2B-orange?logo=blender&logoColor=white)](https://www.blender.org/)
-[![CI](https://github.com/FrederikHasecke/slicefield/actions/workflows/ci.yml/badge.svg)](https://github.com/FrederikHasecke/slicefield/actions/workflows/ci.yml)
+[![Blender 4.2 – 5.3](https://img.shields.io/badge/Blender-4.2%20%E2%80%93%205.3-orange?logo=blender&logoColor=white)](https://www.blender.org/download/)
+[![CI: Blender 4.2, 5.2, 5.3](https://github.com/FrederikHasecke/slicefield/actions/workflows/ci.yml/badge.svg)](https://github.com/FrederikHasecke/slicefield/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
 **Make any Blender mesh look 3D printed, in one click.** SliceField is a free, open-source
-Blender add-on that turns a model into a convincing FDM print: layer lines, perimeter loops,
-top infill, seams and bead-level relief, computed per pixel in the shader. No UVs, no extra
-attributes, no remeshing, no changes to your mesh.
+Blender add-on that slices your model like a real FDM print and renders layer lines, perimeters,
+top infill, seams and bead relief in the shader. No UVs, no remeshing, no changes to your mesh.
 
-![Parts on a plate: dome, cone, cylinder, stepped pyramid, two ramps](docs/images/hero_plate.jpg)
+**[⬇ Download the latest release](https://github.com/FrederikHasecke/slicefield/releases/latest)**
+· Blender 4.2 to 5.3 · Windows, macOS, Linux
 
-Made for artists and makers: product shots of printed parts, model listings, maker videos and
-explainers. It also holds up in the close-ups where a smooth CAD render gives itself away:
-rapid-prototype reviews, design visualization, and robotics and simulation scenes, like a
-gripper camera looking at a printed fixture from a few centimetres away.
-
-- **Sliced, not faked.** Each part is sliced like a real print. Layer steps follow the
-  geometry: fine on steep walls, wide treads on shallow slopes, perimeters and infill on flat
-  tops. No tiling noise texture.
-- **One click.** Select, *Slice & Apply*, render. Slicing runs in the background; prep takes
-  0.3–40 s per part.
-- **Filament presets.** PLA, Silk PLA, Translucent PETG, TPU, Carbon Fibre and Wood Fill, with
-  fibre flecks, streaks and glints for the filled filaments.
-- **Real slicer settings.** Layer height, line width, perimeter count, infill angle and seam
-  placement (Rear, Aligned, Random).
-- **Cycles and EEVEE.** A regular node material with live settings, shared across objects or
-  per object, plus a Diagnostic View that shows what the shader sees.
-- **Your mesh stays yours.** The original materials come back with one click.
-- **Scriptable.** `apply_to(obj)` from Python and headless slicing and rendering, for batch
-  renders and pipelines.
-
-![Silk PLA and Translucent PETG vases, backlit](docs/images/hero_vases.jpg)
-
-## Gallery
-
-How the print surface behaves, up close: steps on a dome, a cone and a 45° ramp, wide treads on
-a 10° ramp, flat tops with perimeters and infill, vertical walls.
-
-![Macros: dome, cone, steep ramp, shallow ramp, flat top, stepped pyramid](docs/images/details.jpg)
-
-Filament presets, with the Carbon Fibre and Wood Fill filler look up close:
-
-![Filament presets: PLA, Silk PLA, Translucent PETG, TPU, Carbon Fibre, Wood Fill](docs/images/filaments.jpg)
-
-Seam placement, lit (top) and in Diagnostic View (bottom, seam in yellow):
-
-![Seam placement: Rear, Aligned, Random](docs/images/seam.jpg)
+![3DBenchy in PLA under studio light, sliced with SliceField](docs/images/benchy_hero.jpg)
 
 ## Install
 
-Blender 4.2 or newer on Windows, macOS (Intel and Apple Silicon) or Linux (x64 and ARM).
-Download the zip for your platform from the
-[latest release](https://github.com/FrederikHasecke/slicefield/releases/latest), then
-*Edit → Preferences → Get Extensions → ⌄ → Install from Disk…*. Shapely is bundled, NumPy
-ships with Blender. There is no Windows-ARM build (shapely publishes no wheel for it).
+1. Download the zip for your platform from the
+   [latest release](https://github.com/FrederikHasecke/slicefield/releases/latest).
+2. In Blender: *Edit → Preferences → Get Extensions → ⌄ → Install from Disk…* and pick the zip.
 
-## Use
+Runs on Blender 4.2 or newer (tested on 4.2, 5.2 and 5.3) on Windows, macOS (Intel and Apple
+Silicon) and Linux (x64 and ARM). Nothing else to install: shapely is bundled, NumPy ships with
+Blender. There is no Windows-ARM build (shapely publishes no wheel for it).
 
-1. Put meshes in print orientation (+Z = build direction, real size).
-2. Select them, then in *3D Viewport → Sidebar (N) → SliceField* click **Slice & Apply**.
-   Slicing runs in the background; **Esc** cancels.
+## Quick start
+
+1. **Import** your model in print orientation: +Z is the build direction.
+2. **Set the units** so it has its real size: *Scene Properties → Units*, Unit Scale 0.001 and
+   Length Millimeters for an STL in mm, or click *Use 1 Unit = 1 mm* in the SliceField panel.
+3. **Slice:** select the objects, then *3D Viewport → Sidebar (N) → SliceField → Slice & Apply*.
+   Slicing runs in the background (**Esc** cancels) and takes 0.3–40 s per part; the 243k-triangle
+   3DBenchy takes 30 s.
+4. **Pick a filament preset** and a color.
+5. **Render** in Cycles or EEVEE.
+
+https://github.com/user-attachments/assets/e3fa7519-f6c7-42f4-9ab0-2214bb6a9ef8
+
+<details>
+<summary>Preview loop, if the video does not load</summary>
+
+![Tutorial video preview: filament presets](docs/images/benchy_preview.webp)
+
+</details>
+
+## Features
+
+- **Sliced, not faked.** Layer steps follow the geometry: fine on steep walls, wide treads on
+  shallow slopes, perimeters and infill on flat tops. No tiling noise texture.
+- **Filament presets.** PLA, Matte PLA, Silk PLA, PETG, ABS, Translucent PETG, TPU, Carbon Fibre
+  and Wood Fill, with fibre flecks, streaks and glints for the filled filaments.
+- **Real slicer settings.** Layer height, line width, perimeter count, infill angle and seam
+  placement.
+- **Cycles and EEVEE.** A regular node material with live settings, shared across objects or
+  per object.
+- **Your mesh stays yours.** One click brings the original materials back.
+- **Scriptable.** `apply_to(obj)` from Python, and headless slicing and rendering for batch
+  renders (see [CONTRIBUTING.md](CONTRIBUTING.md#scripting-and-headless-runs)).
+
+## Gallery
+
+<p>
+  <img src="docs/images/hero_plate.jpg" width="49%" alt="Parts on a plate: dome, cone, cylinder, stepped pyramid, two ramps">
+  <img src="docs/images/hero_vases.jpg" width="49%" alt="Silk PLA and Translucent PETG vases, backlit">
+</p>
+
+Up close: steps on a dome, a cone and a 45° ramp, wide treads on a 10° ramp, flat tops with
+perimeters and infill.
+
+![Macros: dome, cone, steep ramp, shallow ramp, flat top, stepped pyramid](docs/images/details.jpg)
+
+Filament presets, with the Carbon Fibre and Wood Fill filler at macro distance:
+
+![Filament presets: PLA, Silk PLA, Translucent PETG, TPU, Carbon Fibre, Wood Fill](docs/images/filaments.jpg)
+
+## Settings
 
 Set before slicing: Model Units (the panel warns if a part would print over 2 m), Layer Height,
-Resolution, Seam, Storage. The field textures are packed into the `.blend` by default; *External
-EXR Files* writes them next to the file instead.
+Resolution, Seam and Storage. **Seam** is *Rear* (back of every loop), *Aligned* (default;
+follows the layer below, snaps to a sharp corner), *Random* or *None* (smooth walls, no seam
+bulge). **Storage** packs the field
+textures into the `.blend` (default) or writes them as EXR files next to it.
 
-The SliceField material is linked to the object, so the **×** next to the slice info restores the
-original materials. After a geometry edit the panel shows "Mesh changed: slice again".
-
-**Seam:** *Rear* (back of every loop), *Aligned* (default; follows the layer below, snaps to a
-sharp corner) or *Random*. Walls get a small bulge there.
-
-**Live settings** are shared by every object using the *FDM SliceField Settings* node group;
-the copy icon gives the active object its own.
+Live settings, changed at any time without slicing again:
 
 | Panel | Settings |
 |---|---|
-| (main) | Filament preset, Diagnostic View |
+| (main) | Filament preset |
 | Filament | Color, Roughness, Subsurface, Transmission |
 | Lines | Line Width, Perimeters, Top Infill Angle |
 | Surface | Relief Strength, Layer Jitter, Line Jitter |
 | Filler | Particles, Particle Size, Fibre Streaks, Tone Variation, Glints |
 
-Diagnostic View: red = riser/wall, yellow = seam, green = perimeter on a tread, blue = atlas hit.
-Smooth shading is honoured through an **FDM Phong** Geometry Nodes modifier added on slicing.
+They are shared by every object using the *FDM SliceField Settings* node group; the copy icon
+gives the active object its own.
+
+The **×** next to the slice info restores the original materials. After a geometry edit the
+panel shows "Mesh changed: slice again". Slicing also adds an *FDM Phong* modifier at the end
+of the stack: leave it there, the material needs it on smooth-shaded meshes.
 
 ## How it works
 
-Per pixel, the shader rebuilds the printed staircase from the frozen print height and the
-surface normal. The only mesh data is, per layer, the distance to the slice outline, stored in a
-sparse EXR atlas and sampled where treads exist; perimeters and infill come from it. Prep takes
-0.3–40 s per part. See [docs/DESIGN.md](docs/DESIGN.md).
-
-## Known gaps, in priority order
-
-1. **Phong is C0:** layer lines on very coarse smooth meshes can kink slightly at triangle
-   edges. The silhouette stays polygonal; add a Subdivision modifier for that.
-2. **No LOD.** Cycles supersampling averages the micro-normals correctly but needs samples.
-   For animation or EEVEE, fade relief by pixel footprint (camera distance × pixel angle)
-   and move the lost slope variance into anisotropic roughness.
-3. Bridge direction, ironing, gap-fill widths and turnaround blobs are approximations.
-   For exact toolpaths, replace the slicing step with segments parsed from real slicer G-code;
-   the shader stays unchanged.
-4. **Seam:** each block (2.56 mm at the default resolution) stores the two seams nearest
-   it, so a third seam within that distance gets no zit. Aligned does not prefer concave
-   corners the way slicers do; it takes the sharpest corner.
-5. Multi-part beds: each part is centred and grounded independently (min Z = 0).
-
-## Development
-
-`fdm_slicefield/` is the extension (`core.py`: fields and material, `__init__.py`: N-panel),
-`tests/` the Blender-free pytest suite and the render regression check, `tools/` the dev
-scripts. Fetch the shapely wheels once, then run the checks through `tools/check.sh`:
-
-```bash
-python3 tools/wheels.py download && python3 tools/wheels.py vendor --python 3.13
-tools/check.sh            # core + in-Blender field check; `addon` adds test_addon.py
-tools/check.sh render     # small Cycles + EEVEE renders vs tests/render/ref (CPU only)
-```
-
-After an intended change to the look, `tools/check.sh render --update` rewrites the references
-(Blender 5.2, the version CI compares on); commit them with the change.
-
-Scripting: `import slicefield; slicefield.apply_to(obj, h=0.2)` (with `tools/` on `sys.path`).
-Headless slicing and renders: `tools/slicefield.py` and `tools/render_tests.py`, see their
-docstrings. Build the zips with
-`blender -b --command extension build --source-dir fdm_slicefield --output-dir dist --split-platforms`.
+Per pixel, the shader rebuilds the printed staircase from the print height and the surface
+normal. The only data taken from the mesh is, per layer, the distance to the slice outline,
+stored in a sparse texture atlas; perimeters and infill come from it. See
+[docs/DESIGN.md](docs/DESIGN.md).
 
 ## Contributing
 
-Bug reports and feature requests are welcome in the
-[issue tracker](https://github.com/FrederikHasecke/slicefield/issues); the known gaps above are
-the best place to start. If you render something with it, a ⭐ helps others find the add-on.
+Bug reports and feature requests go to the
+[issue tracker](https://github.com/FrederikHasecke/slicefield/issues), which also lists the
+known limitations. To work on the code, start with [CONTRIBUTING.md](CONTRIBUTING.md). If you
+render something with SliceField, a ⭐ helps others find it.
 
 ## License
 

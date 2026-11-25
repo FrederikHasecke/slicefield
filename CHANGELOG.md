@@ -38,6 +38,10 @@ when a release PR is created; do not edit by hand. Versions follow the extension
   `phong_points`, `self_check`), runnable without Blender and run in CI.
 
 ### Changed
+- README reorganised for users: download link and install at the top, one gallery, Blender
+  4.2–5.3 badge. Developer setup, Diagnostic View and the *FDM Phong* details moved to
+  `CONTRIBUTING.md`; known limitations live in the issue tracker. `docs/DESIGN.md` keeps the
+  current model only.
 - **Translucent PETG** now uses a new **Transmission** setting (Filament panel, default 0)
   instead of subsurface alone, so light passes through thin walls and edges. Every preset
   resets it. Objects sliced with an older version keep the old material until sliced again.

@@ -31,7 +31,7 @@ HELP = {
              "0.08 mm suits 0.4 mm nozzles; smaller is crisper in tight corners but slower "
              "and uses more memory.",
     "seam": "Where each layer's loops start and end, as in your slicer. Walls get a small "
-            "bulge (zit) there.",
+            "bulge (zit) there; None leaves the walls smooth.",
 }
 
 _dirty, STALE = set(), set()
@@ -127,7 +127,8 @@ class FDMSF_Props(bpy.types.PropertyGroup):
         items=[("REAR", "Rear", "At the back (+Y) of each loop"),
                ("ALIGNED", "Aligned", "Lined up from layer to layer, in a sharp corner where "
                                       "there is one"),
-               ("RANDOM", "Random", "A different place on every layer")],
+               ("RANDOM", "Random", "A different place on every layer"),
+               ("NONE", "None", "No seam: smooth walls, for renders that should not show it")],
         description=HELP["seam"] + " Needs a re-slice")
     storage: bpy.props.EnumProperty(
         name="Field Storage", default="PACK",
@@ -265,8 +266,9 @@ class FDMSF_OT_slice(bpy.types.Operator):
     bl_idname = "fdm_sf.slice"
     bl_label = "Slice & Apply"
     bl_description = ("Slice the selected meshes in their current print orientation and give "
-                      "each a slice-field material. Moving/rotating afterwards is fine. "
-                      "Esc cancels")
+                      "each a slice-field material and an FDM Phong modifier (pinned last; "
+                      "the material needs it for smooth shading). Moving/rotating afterwards "
+                      "is fine. Esc cancels")
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod

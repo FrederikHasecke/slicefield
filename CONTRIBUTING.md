@@ -1,0 +1,86 @@
+# Contributing to SliceField
+
+Pick something from the [open issues](https://github.com/FrederikHasecke/slicefield/issues) or
+open one first for a larger change. Read [docs/DESIGN.md](docs/DESIGN.md) before changing the
+shader or the fields.
+
+## Layout
+
+- `fdm_slicefield/`: the extension. `core.py` holds slicing, fields and the material,
+  `__init__.py` the N-panel and operators.
+- `tests/`: the Blender-free pytest suite for `core.py` and the render regression check.
+- `tools/`: dev scripts (wheels, checks, headless slicing and renders).
+
+## Setup and checks
+
+Fetch the shapely wheels once, then run the checks through `tools/check.sh`, which caps threads
+and queues parallel runs:
+
+```bash
+python3 tools/wheels.py download && python3 tools/wheels.py vendor --python 3.13
+tools/check.sh core       # pytest, field maths without Blender
+tools/check.sh            # core + in-Blender field check
+tools/check.sh addon      # adds manifest validation and test_addon.py
+tools/check.sh render     # small Cycles + EEVEE renders vs tests/render/ref (CPU only)
+```
+
+After an intended change to the look, `tools/check.sh render --update` rewrites the references
+(on Blender 5.2, the version CI compares on); commit them with the change. CI runs everything on
+Blender 4.2, 5.2 and 5.3.
+
+Build the release zips with:
+
+```bash
+blender -b --command extension build --source-dir fdm_slicefield --output-dir dist --split-platforms
+```
+
+Commits are [Conventional Commits](https://www.conventionalcommits.org) (`feat:` minor, `fix:`
+patch, `type!:` major; `docs`, `test`, `refactor`, `ci`, `chore` do not release), and CI rejects
+other subjects on a PR. Put what a user should know in the `feat:`/`fix:` message. release-please
+keeps a release PR open on `main` that bumps the manifest version and writes
+[CHANGELOG.md](CHANGELOG.md); merging it tags and publishes the release. Do not edit the
+changelog, the manifest version or tags by hand.
+
+## Scripting and headless runs
+
+```python
+import slicefield  # with tools/ on sys.path
+slicefield.apply_to(obj, h=0.2)
+```
+
+`tools/slicefield.py` slices headless and `tools/render_tests.py` renders test scenes; see their
+docstrings for the options.
+
+## Diagnostic View
+
+The Diagnostic View toggle in the panel replaces the look with what the shader sees:
+red = riser/wall, yellow = seam, green = perimeter on a tread, blue = atlas hit. Use it to tell a
+classification error from a shading error.
+
+Seam placement lit (top) and in Diagnostic View (bottom):
+
+![Seam placement: Rear, Aligned, Random](docs/images/seam.jpg)
+
+## The FDM Phong modifier
+
+Slicing adds a Geometry Nodes modifier named *FDM Phong*, pinned last in the stack. It stores
+per-corner normals that the material reads at render time to round off coarse smooth-shaded
+meshes, matching the rounded surface the slice was cut from. Without it, layer lines and
+outlines on those meshes come out faceted. It reads the final mesh, so modifiers above it
+(Bevel, Subdivision, Weighted Normal) still count; on flat-shaded meshes it has no effect. The
+**×** next to the slice info removes it together with the material.
+
+## Rendering the 3DBenchy tutorial
+
+The README video and stills come from `tools/benchy_demo.py` (scene and frames) and
+`tools/benchy_video.py` (captions and encoding). At 1920×1080, 128 samples, denoised, the 780
+frames took 1.5 h on one RTX 3080 Ti, plus 30 s of slicing. Download the
+[3DBenchy](https://www.3dbenchy.com) (CC0, by Creative Tools) and four CC0 HDRIs from
+[Poly Haven](https://polyhaven.com/hdris) (`studio.exr`, `sunrise.exr`, `city.exr`,
+`courtyard.exr` in one folder), then:
+
+```bash
+tools/check.sh run blender -b --factory-startup --python tools/benchy_demo.py -- \
+    --stl 3DBenchy.stl --hdri-dir path/to/hdris --shot all --res 1920 --samples 128 --denoise
+python3 tools/benchy_video.py
+```
