@@ -1,11 +1,11 @@
-# FDM SliceField: realistic 3D-print shader for Blender
+# SliceField: realistic 3D-print shader for Blender
 
 [![Latest release](https://img.shields.io/github/v/release/FrederikHasecke/slicefield?label=release)](https://github.com/FrederikHasecke/slicefield/releases/latest)
 [![Blender 4.2+](https://img.shields.io/badge/Blender-4.2%2B-orange?logo=blender&logoColor=white)](https://www.blender.org/)
 [![CI](https://github.com/FrederikHasecke/slicefield/actions/workflows/ci.yml/badge.svg)](https://github.com/FrederikHasecke/slicefield/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-**Make any Blender mesh look 3D printed, in one click.** FDM SliceField is a free, open-source
+**Make any Blender mesh look 3D printed, in one click.** SliceField is a free, open-source
 Blender add-on that turns a model into a convincing FDM print: layer lines, perimeter loops,
 top infill, seams and bead-level relief, computed per pixel in the shader. No UVs, no extra
 attributes, no remeshing, no changes to your mesh.
@@ -60,14 +60,14 @@ ships with Blender. There is no Windows-ARM build (shapely publishes no wheel fo
 ## Use
 
 1. Put meshes in print orientation (+Z = build direction, real size).
-2. Select them, then in *3D Viewport → Sidebar (N) → FDM* click **Slice & Apply**.
+2. Select them, then in *3D Viewport → Sidebar (N) → SliceField* click **Slice & Apply**.
    Slicing runs in the background; **Esc** cancels.
 
 Set before slicing: Model Units (the panel warns if a part would print over 2 m), Layer Height,
 Resolution, Seam, Storage. The field textures are packed into the `.blend` by default; *External
 EXR Files* writes them next to the file instead.
 
-The FDM material is linked to the object, so the **×** next to the slice info restores the
+The SliceField material is linked to the object, so the **×** next to the slice info restores the
 original materials. After a geometry edit the panel shows "Mesh changed: slice again".
 
 **Seam:** *Rear* (back of every loop), *Aligned* (default; follows the layer below, snaps to a

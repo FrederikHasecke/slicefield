@@ -2,7 +2,7 @@ schema_version = "1.0.0"
 
 id = "fdm_slicefield"
 version = "0.3.0"
-name = "FDM SliceField"
+name = "SliceField"
 tagline = "Realistic FDM 3D-print material for any mesh"
 maintainer = "Frederik Hasecke"
 type = "add-on"
