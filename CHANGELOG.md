@@ -14,6 +14,8 @@ section below as the GitHub release notes.
 ### Changed
 - The N-panel tab, panel title and add-on name are now "SliceField" instead of "FDM". Data-block
   names (node group, modifier, materials) are unchanged, so older files open as before.
+- The Slice & Apply tooltip and the README explain the *FDM Phong* modifier that slicing adds
+  and why it has to stay.
 
 ### Fixed
 - Blender 5.3: the layer and bead relief was missing (flat, evenly lit surface in Cycles and
