@@ -61,6 +61,13 @@
    material or in user materials survive. A Shift+D copy shares the group until it is sliced
    itself; then it gets its own group and a copy of the material. Blender flattens groups at
    compile time and drops unused outputs, so the group costs nothing per pixel.
+10. **PBR bake:** Cycles bakes the look group's Base Color and Roughness through an Emission
+   (EMIT pass) and its Normal through a Diffuse BSDF (NORMAL pass, tangent space) into float
+   images, written as 8-bit sRGB, 8-bit and 16-bit PNGs. The bake views each texel from above
+   the surface, so the reflection guard sees `V = n_s`; that normal matched renders of the look
+   better than the unguarded one (sphere macro, mean abs difference 0.032 vs 0.085). The UV
+   map is Smart UV Project with one bake margin (16 px) between islands; a tighter repack
+   (`pack_islands`, concave) costs 2–20 s for at most 17 % finer texels, so it is left out.
 
 `self_check()` verifies the atlas packing and lookup against exact distances on a plate
 with a hole (max error 0.017 mm at the hole corner) and the layer convention under 1e-4 mm noise.

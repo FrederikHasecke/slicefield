@@ -1,4 +1,5 @@
 """SliceField: N-panel (3D Viewport > Sidebar > SliceField) for the slice-field material."""
+import math
 import textwrap
 import threading
 import traceback
@@ -137,6 +138,25 @@ class FDMSF_Props(bpy.types.PropertyGroup):
                ("EXTERNAL", "External EXR Files", "Write the field textures to "
                                                   "//slicefield_fields/ next to the .blend")],
         description="Where the slice-field textures are stored (applies on the next slice)")
+    bake_size: bpy.props.EnumProperty(
+        name="Size", default="2048",
+        items=[(n, f"{n} px", "") for n in ("1024", "2048", "4096", "8192")],
+        description="Width and height of each baked map")
+    bake_samples: bpy.props.IntProperty(
+        name="Samples", default=16, min=1, max=1024,
+        description="Cycles samples per texel; more smooths the bead lines in each texel")
+    bake_uv: bpy.props.EnumProperty(
+        name="UV Map", default="NEW",
+        items=[("NEW", "New (Smart UV Project)", f'Unwrap into a "{core.BAKE_UV}" UV map; later '
+                                                 "bakes at the same size reuse it"),
+               ("ACTIVE", "Active UV Map", "Bake into the mesh's active UV map (no overlaps)")],
+        description="Where the baked maps are laid out")
+    bake_dir: bpy.props.StringProperty(
+        name="Folder", default="//textures/", subtype="DIR_PATH",
+        description="Folder for the PNG maps (// is the .blend's folder)")
+    bake_directx: bpy.props.BoolProperty(
+        name="DirectX Normal Map", default=False,
+        description="Also write <object>_normal_dx.png with Y flipped, for Unreal Engine")
     diagnostic: bpy.props.BoolProperty(
         name="Diagnostic View", get=_diag_get, set=_diag_set,
         description="Flat colours: red = wall, yellow = seam, green = perimeter line, "
@@ -411,6 +431,56 @@ class FDMSF_OT_remove(bpy.types.Operator):
         return {"FINISHED"}
 
 
+TEXELS_PER_LAYER = 3  # fewer and the baked normal map loses the layer lines
+
+
+class FDMSF_OT_bake_pbr(bpy.types.Operator):
+    bl_idname = "fdm_sf.bake_pbr"
+    bl_label = "Bake PBR Maps"
+    bl_description = ("Bake the selected sliced objects' look into base colour, roughness and "
+                      "normal maps (PNG) with Cycles, and make a plain <object> PBR material from "
+                      "them for export (glTF, FBX, USD). Blender is busy until it finishes")
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return JOB is None and any(o.type == "MESH" and o.get("fdm_sf")
+                                   for o in context.selected_objects)
+
+    def execute(self, context):
+        props = context.scene.fdm_sf
+        if props.bake_dir.startswith("//") and not bpy.data.filepath:
+            self.report({"ERROR"}, "Save the .blend first, or pick an absolute folder")
+            return {"CANCELLED"}
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        objs = [o for o in context.selected_objects if o.type == "MESH" and o.get("fdm_sf")]
+        size, done = int(props.bake_size), []
+        for obj in objs:
+            try:
+                res = core.bake_pbr(obj, props.bake_dir, size=size, samples=props.bake_samples,
+                                    directx=props.bake_directx, uv=props.bake_uv)
+            except Exception as e:
+                if not isinstance(e, RuntimeError):
+                    traceback.print_exception(e)
+                self.report({"WARNING"}, f"{obj.name}: {e}")
+                continue
+            done.append(obj.name)
+            t, h = res["texel_mm"], obj["fdm_sf"]["h"]
+            if t and t > h / TEXELS_PER_LAYER:
+                need = 1 << math.ceil(math.log2(size * t * TEXELS_PER_LAYER / h))
+                fix = (f"{need} px would show them" if need <= 8192 else
+                       "unwrap it with fewer islands and bake into the Active UV Map")
+                self.report({"WARNING"}, f"{obj.name}: {t:.3f} mm per texel, too coarse for "
+                                         f"{h:.2f} mm layers; {fix}")
+        if not done:
+            self.report({"ERROR"}, "Nothing baked")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"Baked to {props.bake_dir}: material(s) "
+                              + ", ".join(f'"{n} PBR"' for n in done))
+        return {"FINISHED"}
+
+
 LARGE_FIELD_MB = 1000.0  # warn in the panel above this
 
 
@@ -516,6 +586,29 @@ class FDMSF_PT_main(bpy.types.Panel):
             _draw_look(layout, context, ng)
 
 
+class FDMSF_PT_bake(bpy.types.Panel):
+    bl_space_type, bl_region_type, bl_category = "VIEW_3D", "UI", "SliceField"
+    bl_parent_id = "FDMSF_PT_main"
+    bl_label = "Export PBR Maps"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and bool(obj.get("fdm_sf"))
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        props = context.scene.fdm_sf
+        for key in ("bake_size", "bake_samples", "bake_uv", "bake_dir", "bake_directx"):
+            layout.prop(props, key)
+        n = sum(o.type == "MESH" and bool(o.get("fdm_sf")) for o in context.selected_objects)
+        layout.operator("fdm_sf.bake_pbr", text=f"Bake PBR Maps ({n})", icon="TEXTURE")
+        _wrap(layout, context, 'Put the "<object> PBR" material in the slot before exporting.')
+
+
 def _draw_look(layout, context, ng):
     layout.operator_menu_enum("fdm_sf.filament_preset", "preset", text="Filament Preset")
     row = layout.row(align=True)
@@ -578,8 +671,9 @@ def _settings_panel(title, keys, closed, parent="FDMSF_PT_main", space=VIEW3D_SP
 
 
 classes = [FDMSF_Props, FDMSF_OT_slice, FDMSF_OT_filament_preset, FDMSF_OT_make_unique,
-           FDMSF_OT_remove, FDMSF_OT_use_mm, FDMSF_PT_main, FDMSF_PT_material] + [
-    _settings_panel(*g) for g in GROUPS] + [
+           FDMSF_OT_remove, FDMSF_OT_use_mm, FDMSF_OT_bake_pbr, FDMSF_PT_main,
+           FDMSF_PT_material] + [
+    _settings_panel(*g) for g in GROUPS] + [FDMSF_PT_bake] + [
     _settings_panel(*g, "FDMSF_PT_material", MATERIAL_SPACE) for g in GROUPS]
 
 

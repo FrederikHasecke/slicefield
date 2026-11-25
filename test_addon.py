@@ -370,5 +370,49 @@ bpy.context.view_layer.objects.active = None
 solo.select_set(True)
 assert [o.name for o in A._selected_meshes(bpy.context, None)] == ["Solo"]
 assert bpy.ops.fdm_sf.use_mm() == {"FINISHED"} and scn.fdm_sf.units == "MM"
+# PBR bake: maps written, the object's slots and the render engine come back, and a plain
+# material on the maps is made; a re-bake reuses the UV map
+bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=10, depth=8, location=(0, 80, 4),
+                                    calc_uvs=False)
+cyl = bpy.context.object; cyl.name = "Cyl"
+core.apply_to(cyl, h=0.2, mm_per_unit=1.0)
+core.setting_socket(core.object_settings(cyl), "color").default_value = (0.8, 0.2, 0.05, 1.0)
+try:
+    core.bake_pbr(cyl, "//tex", uv="ACTIVE")
+    raise AssertionError("ACTIVE without a UV map should fail")
+except RuntimeError:
+    pass
+bpy.ops.object.select_all(action="DESELECT")
+cyl.select_set(True); bpy.context.view_layer.objects.active = cyl
+_look, _engine = cyl.material_slots[0].material, scn.render.engine
+scn.fdm_sf.bake_size, scn.fdm_sf.bake_samples, scn.fdm_sf.bake_directx = "1024", 1, True
+assert bpy.ops.fdm_sf.bake_pbr() == {"FINISHED"}
+assert cyl.material_slots[0].material is _look and scn.render.engine == _engine
+assert cyl.data.uv_layers.active.name == core.BAKE_UV
+_pbr = bpy.data.materials[f"{cyl.name} PBR"]
+_tex = {n.image.name: n.image for n in _pbr.node_tree.nodes if n.bl_idname == "ShaderNodeTexImage"}
+assert sorted(_tex) == sorted(f"Cyl_{k}.png" for k in core.BAKE_MAPS), _tex
+def _px(name):
+    im = bpy.data.images.load(bpy.path.abspath(f"//textures/{name}.png"), check_existing=True)
+    im.colorspace_settings.is_data = "normal" in name   # _normal_dx is not loaded by the bake
+    a = np.empty(len(im.pixels), np.float32); im.pixels.foreach_get(a)
+    assert im.size[:] == (1024, 1024), im.size[:]
+    return a.reshape(-1, 4)
+_bc, _n, _ndx = _px("Cyl_basecolor"), _px("Cyl_normal"), _px("Cyl_normal_dx")
+_red = core._srgb(np.array([0.8, 0.2, 0.05]))
+assert np.abs(np.median(_bc[:, :3], 0) - _red).max() < 0.1, (np.median(_bc[:, :3], 0), _red)
+assert np.median(_n[:, 2]) > 0.8 and _n[:, :2].std(0).max() > 0.05, (np.median(_n, 0), _n.std(0))  # layer lines (islands may be rotated)
+assert np.abs(_ndx[:, 1] - (1.0 - _n[:, 1])).max() < 1e-3                 # DirectX: Y flipped
+assert np.abs(_ndx[:, [0, 2]] - _n[:, [0, 2]]).max() < 1e-6
+_t = core.texel_mm(cyl, core.BAKE_UV, 1024)
+assert 0.02 < _t < 0.1, _t                                     # ~0.045 mm: 1131 mm² on ~half of 1024²
+_uv = np.empty(len(cyl.data.loops) * 2); cyl.data.uv_layers.active.data.foreach_get("uv", _uv)
+_nmat = len(bpy.data.materials)
+core.bake_pbr(cyl, "//textures", size=1024, samples=1)            # same size: same UV map
+_uv2 = np.empty(len(cyl.data.loops) * 2); cyl.data.uv_layers.active.data.foreach_get("uv", _uv2)
+assert np.array_equal(_uv, _uv2) and len(bpy.data.materials) == _nmat
+core.bake_pbr(cyl, "//textures", size=256, samples=1)             # other size: other island spacing
+cyl.data.uv_layers.active.data.foreach_get("uv", _uv2)
+assert not np.array_equal(_uv, _uv2) and len(cyl.data.uv_layers) == 1
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()

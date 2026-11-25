@@ -47,6 +47,7 @@ footer to a commit.
 ```python
 import slicefield  # with tools/ on sys.path
 slicefield.apply_to(obj, h=0.2)
+slicefield.bake_pbr(obj, "//textures", size=4096)  # PNG maps + "<object> PBR" material
 ```
 
 `tools/slicefield.py` slices headless and `tools/render_tests.py` renders test scenes; see their

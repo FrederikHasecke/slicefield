@@ -1308,6 +1308,259 @@ def object_settings(obj):
     return settings_of(object_group(obj)) or settings_of(fdm_material(obj))
 
 
+BAKE_UV = "SliceField Bake"
+BAKE_MAPS = ("basecolor", "roughness", "normal")
+
+
+def bake_uv(obj, margin):
+    """The UV map to bake into: BAKE_UV, made with Smart UV Project, islands `margin` apart
+    (fraction of the map). Later bakes at the same margin keep it, so earlier maps stay
+    valid. It becomes the active and render map."""
+    import bpy
+    me = obj.data
+    uv = me.uv_layers.get(BAKE_UV)
+    if uv is None or me.get("fdm_sf_uv_margin") != margin:
+        uv = uv or me.uv_layers.new(name=BAKE_UV)
+        me.uv_layers.active = uv
+        view_layer = bpy.context.view_layer
+        prev_active = view_layer.objects.active
+        with bpy.context.temp_override(active_object=obj, object=obj, selected_objects=[obj],
+                                       selected_editable_objects=[obj]):
+            sel = np.empty(len(me.polygons), bool)
+            me.polygons.foreach_get("select", sel)
+            view_layer.objects.active = obj
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.select_all(action="SELECT")
+            # correct_aspect would read the field atlas in the SliceField material
+            bpy.ops.uv.smart_project(island_margin=margin, margin_method="FRACTION",
+                                     area_weight=1.0, correct_aspect=False,
+                                     scale_to_bounds=False)
+            bpy.ops.object.mode_set(mode="OBJECT")
+            me.polygons.foreach_set("select", sel)
+            view_layer.objects.active = prev_active
+        me["fdm_sf_uv_margin"] = margin
+        uv = me.uv_layers[BAKE_UV]  # edit mode reallocates the layers: the old handle is gone
+    me.uv_layers.active = uv
+    uv.active_render = True
+    return uv
+
+
+def texel_mm(obj, uv_name, size):
+    """Mean texel edge on the print in mm, from the evaluated mesh: surface area over
+    the area its UVs cover in a size x size image."""
+    import bpy
+    deps = bpy.context.evaluated_depsgraph_get()
+    ev = obj.evaluated_get(deps)
+    me = ev.to_mesh()
+    try:
+        me.calc_loop_triangles()
+        uv = me.uv_layers.get(uv_name)
+        if uv is None or not len(me.loop_triangles):
+            return None
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        tv = np.empty(len(me.loop_triangles) * 3, np.int64)
+        me.loop_triangles.foreach_get("vertices", tv)
+        tl = np.empty(len(me.loop_triangles) * 3, np.int64)
+        me.loop_triangles.foreach_get("loops", tl)
+        st = np.empty(len(me.loops) * 2)
+        uv.data.foreach_get("uv", st)
+    finally:
+        ev.to_mesh_clear()
+    M = np.array(obj.matrix_world)[:3, :3] * obj["fdm_sf"]["mm_per_unit"]
+    P = (co.reshape(-1, 3) @ M.T)[tv.reshape(-1, 3)]
+    T = st.reshape(-1, 2)[tl.reshape(-1, 3)]
+    area = 0.5 * np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1).sum()
+    e1, e2 = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
+    uv_area = 0.5 * np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum()
+    return float(np.sqrt(area / (uv_area * size * size))) if uv_area > 0 else None
+
+
+def _srgb(c):
+    c = np.clip(c, 0.0, 1.0)
+    return np.where(c <= 0.0031308, 12.92 * c, 1.055 * np.power(c, 1 / 2.4) - 0.055)
+
+
+def write_png(path, arr, bits):
+    import OpenImageIO as oiio
+    a = np.ascontiguousarray(np.flipud(np.clip(arr, 0.0, 1.0)).astype(np.float32))
+    spec = oiio.ImageSpec(a.shape[1], a.shape[0], a.shape[2],
+                          oiio.UINT16 if bits == 16 else oiio.UINT8)
+    out = oiio.ImageOutput.create(path)
+    if out is None or not out.open(path, spec) or not out.write_image(a):
+        raise RuntimeError(f"could not write {path}: {oiio.geterror()}")
+    out.close()
+
+
+@contextlib.contextmanager
+def _bake_scene(scene, samples):
+    """Cycles with `samples`, viewed from above the surface, for the block; the scene's own
+    settings come back after."""
+    cy, bk = scene.cycles, scene.render.bake
+    saved = (scene.render.engine, cy.samples, cy.use_denoising, bk.view_from)
+    scene.render.engine = "CYCLES"
+    cy.samples, cy.use_denoising, bk.view_from = samples, False, "ABOVE_SURFACE"
+    try:
+        yield
+    finally:
+        scene.render.engine = saved[0]
+        cy.samples, cy.use_denoising, bk.view_from = saved[1:]
+
+
+def bake_material(obj, group, img, uv_name):
+    """A throwaway material: the look group into an Emission (colour, roughness) or a
+    Diffuse BSDF (normal), and the image node Cycles bakes into."""
+    import bpy
+    mat = bpy.data.materials.new(f"{obj.name} bake")
+    if mat.node_tree is None:
+        mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    gn = nt.nodes.new("ShaderNodeGroup")
+    gn.node_tree = group
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    df = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    # The reflection guard sees the bake's view straight down the smooth normal, which
+    # matched renders of the look closer than the unguarded normal.
+    nt.links.new(gn.outputs["Normal"], df.inputs["Normal"])
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    uvn = nt.nodes.new("ShaderNodeUVMap")
+    uvn.uv_map = uv_name
+    nt.links.new(uvn.outputs[0], tex.inputs["Vector"])
+    nt.nodes.active = tex
+    return mat, gn, out, em, df
+
+
+def pbr_material(obj, images, settings, uv_name):
+    """<object> PBR: a plain Principled BSDF on the baked maps, which glTF, FBX and USD
+    export as is. Subsurface and transmission are constant over the part: copied over."""
+    import bpy
+    name = f"{obj.name} PBR"
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    if mat.node_tree is None:
+        mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    out.location = (300, 0)
+    nt.links.new(bsdf.outputs[0], out.inputs["Surface"])
+    uvn = nt.nodes.new("ShaderNodeUVMap")
+    uvn.uv_map = uv_name
+    uvn.location = (-900, 0)
+    nm = nt.nodes.new("ShaderNodeNormalMap")
+    nm.uv_map = uvn.uv_map
+    nm.location = (-250, -350)
+    nt.links.new(nm.outputs[0], bsdf.inputs["Normal"])
+    for i, (kind, dst) in enumerate((("basecolor", bsdf.inputs["Base Color"]),
+                                     ("roughness", bsdf.inputs["Roughness"]),
+                                     ("normal", nm.inputs["Color"]))):
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = images[kind]
+        tex.location = (-600, 300 - i * 300)
+        nt.links.new(uvn.outputs[0], tex.inputs["Vector"])
+        nt.links.new(tex.outputs["Color"], dst)
+    if settings:
+        for key, sock in (("subsurface", "Subsurface Weight"),
+                          ("transmission", "Transmission Weight")):
+            if key in settings.nodes:
+                bsdf.inputs[sock].default_value = setting_socket(settings, key).default_value
+        bsdf.inputs["Subsurface Radius"].default_value = (1.0, 1.0, 1.0)
+        bsdf.inputs["Subsurface Scale"].default_value = (SUBSURFACE_MM
+                                                         / obj["fdm_sf"]["mm_per_unit"])
+    return mat
+
+
+def bake_pbr(obj, out_dir, size=2048, samples=16, margin=16, directx=False, uv="NEW"):
+    """Bake obj's look (its look group, not other material edits) into PNG maps for other
+    engines: <name>_basecolor (sRGB), _roughness (8 bit) and _normal (tangent space,
+    16 bit, OpenGL Y+ as in Blender, glTF, Unity and Godot); directx also writes
+    _normal_dx (Y-, Unreal). uv "NEW" bakes into the BAKE_UV map (made with Smart UV Project if
+    missing), "ACTIVE" into the active UV map. Metallic is 0 everywhere, so it gets no
+    map. Returns dict(paths, material, texel_mm)."""
+    import bpy
+    group = object_group(obj)
+    if group is None:
+        raise RuntimeError("slice again first: the file is older than the look group")
+    if obj.library or obj.data.library or obj.override_library:
+        raise RuntimeError("linked from a library; make it local first")
+    if uv == "ACTIVE":
+        if obj.data.uv_layers.active is None:
+            raise RuntimeError("no UV map: use a new UV map")
+        uv_name = obj.data.uv_layers.active.name
+    else:
+        # one margin between islands: each keeps half of it, enough for mipmaps, and
+        # Benchy at 4096 gets 0.046 mm texels instead of 0.074 mm with two
+        uv_name = bake_uv(obj, margin / size).name
+    out_dir = bpy.path.abspath(out_dir)
+    os.makedirs(out_dir, exist_ok=True)
+    stem = bpy.path.clean_name(obj.name)
+    paths = {k: os.path.join(out_dir, f"{stem}_{k}.png") for k in BAKE_MAPS}
+    t0 = time.time()
+    img = bpy.data.images.new(f"{obj.name} bake", size, size, alpha=False,
+                              float_buffer=True, is_data=True)
+    mat, gn, out, em, df = bake_material(obj, group, img, uv_name)
+    saved = [(s.link, s.material) for s in obj.material_slots]
+    buf = np.empty(size * size * 4, np.float32)
+    try:
+        for s in obj.material_slots:
+            s.material = mat
+        with _bake_scene(bpy.context.scene, samples), \
+                bpy.context.temp_override(active_object=obj, object=obj,
+                                          selected_objects=[obj],
+                                          selected_editable_objects=[obj]):
+            for kind in BAKE_MAPS:
+                links = mat.node_tree.links
+                for lk in list(out.inputs["Surface"].links) + list(em.inputs["Color"].links):
+                    links.remove(lk)
+                if kind == "normal":
+                    links.new(df.outputs[0], out.inputs["Surface"])
+                else:
+                    src = gn.outputs["Base Color" if kind == "basecolor" else "Roughness"]
+                    links.new(src, em.inputs["Color"])
+                    links.new(em.outputs[0], out.inputs["Surface"])
+                bpy.ops.object.bake(type="NORMAL" if kind == "normal" else "EMIT",
+                                    normal_space="TANGENT", normal_r="POS_X",
+                                    normal_g="POS_Y", normal_b="POS_Z", margin=margin,
+                                    margin_type="EXTEND", use_clear=True,
+                                    use_selected_to_active=False, target="IMAGE_TEXTURES")
+                img.pixels.foreach_get(buf)
+                rgb = buf.reshape(size, size, 4)[:, :, :3]
+                if kind == "basecolor":
+                    write_png(paths[kind], _srgb(rgb), 8)
+                elif kind == "roughness":
+                    write_png(paths[kind], rgb[:, :, :1], 8)
+                else:
+                    write_png(paths[kind], rgb, 16)
+                    if directx:
+                        rgb[:, :, 1] = 1.0 - rgb[:, :, 1]
+                        paths["normal_dx"] = os.path.join(out_dir, f"{stem}_normal_dx.png")
+                        write_png(paths["normal_dx"], rgb, 16)
+    finally:
+        for s, (link, m) in zip(obj.material_slots, saved):
+            s.link, s.material = link, m
+        bpy.data.materials.remove(mat)
+        bpy.data.images.remove(img)
+    images = {}
+    for kind in BAKE_MAPS:
+        im = bpy.data.images.load(paths[kind], check_existing=True)
+        im.reload()
+        im.colorspace_settings.is_data = kind != "basecolor"
+        if bpy.data.filepath:
+            try:
+                im.filepath = bpy.path.relpath(paths[kind])
+            except ValueError:  # another drive on Windows
+                pass
+        images[kind] = im
+    pbr = pbr_material(obj, images, object_settings(obj), uv_name)
+    res = dict(paths=paths, material=pbr, texel_mm=texel_mm(obj, uv_name, size),
+               seconds=round(time.time() - t0, 1))
+    print(f"SLICEFIELD bake {obj.name}: {res}")
+    return res
+
+
 # apply_steps is a generator so the add-on can slice without freezing Blender: the bpy
 # work runs on the calling (main) thread, and it yields (P, tri, h, texel) for
 # build_fields, which is pure numpy/shapely and can run on a worker thread. Send the
