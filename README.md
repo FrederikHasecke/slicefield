@@ -1,11 +1,40 @@
-# FDM SliceField
+# FDM SliceField: realistic 3D-print shader for Blender
 
-A Blender add-on that gives any mesh a realistic FDM 3D-print look: layer lines, perimeter
-loops, top infill, seams and bead-level relief, computed per pixel in the shader. No UVs, no
-extra attributes, no changes to your mesh.
+[![Latest release](https://img.shields.io/github/v/release/FrederikHasecke/slicefield?label=release)](https://github.com/FrederikHasecke/slicefield/releases/latest)
+[![Blender 4.2+](https://img.shields.io/badge/Blender-4.2%2B-orange?logo=blender&logoColor=white)](https://www.blender.org/)
+[![CI](https://github.com/FrederikHasecke/slicefield/actions/workflows/ci.yml/badge.svg)](https://github.com/FrederikHasecke/slicefield/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+
+**Make any Blender mesh look 3D printed, in one click.** FDM SliceField is a free, open-source
+Blender add-on that turns a model into a convincing FDM print: layer lines, perimeter loops,
+top infill, seams and bead-level relief, computed per pixel in the shader. No UVs, no extra
+attributes, no remeshing, no changes to your mesh.
 
 ![Parts on a plate: dome, cone, cylinder, stepped pyramid, two ramps](docs/images/hero_plate.jpg)
+
+Made for artists and makers: product shots of printed parts, model listings, maker videos and
+explainers. It also holds up in the close-ups where a smooth CAD render gives itself away:
+rapid-prototype reviews, design visualization, and robotics and simulation scenes, like a
+gripper camera looking at a printed fixture from a few centimetres away.
+
+- **Sliced, not faked.** Each part is sliced like a real print. Layer steps follow the
+  geometry: fine on steep walls, wide treads on shallow slopes, perimeters and infill on flat
+  tops. No tiling noise texture.
+- **One click.** Select, *Slice & Apply*, render. Slicing runs in the background; prep takes
+  0.3–40 s per part.
+- **Filament presets.** PLA, Silk PLA, Translucent PETG, TPU, Carbon Fibre and Wood Fill, with
+  fibre flecks, streaks and glints for the filled filaments.
+- **Real slicer settings.** Layer height, line width, perimeter count, infill angle and seam
+  placement (Rear, Aligned, Random).
+- **Cycles and EEVEE.** A regular node material with live settings, shared across objects or
+  per object, plus a Diagnostic View that shows what the shader sees.
+- **Your mesh stays yours.** The original materials come back with one click.
+- **Scriptable.** `apply_to(obj)` from Python and headless slicing and rendering, for batch
+  renders and pipelines.
+
 ![Silk PLA and Translucent PETG vases, backlit](docs/images/hero_vases.jpg)
+
+## Gallery
 
 How the print surface behaves, up close: steps on a dome, a cone and a 45° ramp, wide treads on
 a 10° ramp, flat tops with perimeters and infill, vertical walls.
@@ -22,7 +51,9 @@ Seam placement, lit (top) and in Diagnostic View (bottom, seam in yellow):
 
 ## Install
 
-Blender 4.2 or newer. Download the zip for your platform from the releases, then
+Blender 4.2 or newer on Windows, macOS (Intel and Apple Silicon) or Linux (x64 and ARM).
+Download the zip for your platform from the
+[latest release](https://github.com/FrederikHasecke/slicefield/releases/latest), then
 *Edit → Preferences → Get Extensions → ⌄ → Install from Disk…*. Shapely is bundled, NumPy
 ships with Blender. There is no Windows-ARM build (shapely publishes no wheel for it).
 
@@ -97,6 +128,12 @@ Scripting: `import slicefield; slicefield.apply_to(obj, h=0.2)` (with `tools/` o
 Headless slicing and renders: `tools/slicefield.py` and `tools/render_tests.py`, see their
 docstrings. Build the zips with
 `blender -b --command extension build --source-dir fdm_slicefield --output-dir dist --split-platforms`.
+
+## Contributing
+
+Bug reports and feature requests are welcome in the
+[issue tracker](https://github.com/FrederikHasecke/slicefield/issues); the known gaps above are
+the best place to start. If you render something with it, a ⭐ helps others find the add-on.
 
 ## License
 
