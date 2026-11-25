@@ -48,10 +48,14 @@
     resolution and samples) through `check.sh run`, on the GPU. Full renders,
     multi-object scenes and gallery sheets only on request (README images are
     requested work: GPU, see above).
-- CI runs the full set on Blender 4.2 and 5.2; leave the matrix, the manifest wheel
+- CI runs the full set on Blender 4.2, 5.2 and 5.3; leave the matrix, the manifest wheel
   list (`tools/wheels.py download` rewrites it; CI fails when the committed one
-  differs) and re-runs of an unchanged tier to CI. The local Blender is 5.2: a
-  Blender API change is reported as checked on 5.2 only.
+  differs) and re-runs of an unchanged tier to CI.
+- Two Blenders are installed locally: 5.3 is `blender` on PATH, 5.2 is in
+  `~/blender-5.2.0-linux-x64`. `tools/check.sh` calls `blender`, so run a tier on 5.2
+  with that folder first on PATH (`PATH=~/blender-5.2.0-linux-x64:$PATH tools/check.sh
+  render`). The render tier needs 5.2, the only version with references. Check a
+  Blender API change on both and report it as checked on 5.2 and 5.3 only (4.2 is CI's).
 - Verify with real Blender and real slicing, not mocks. Never loosen a
   tolerance or assertion, or drop a case, to get a pass.
 
