@@ -121,6 +121,34 @@ _cpg = core.object_group(cp).name
 assert core.field_images(core.object_group(cp))["atlas"] is not core.field_images(grp)["atlas"]
 core.remove_from(cp); bpy.data.objects.remove(cp)
 assert _cpg not in bpy.data.node_groups and len(bpy.data.node_groups) == ngr
+# ...also when the copy shows a user material wired to the group: the copy gets its own
+# copy of that material, pointed at its own group; the original keeps its material
+o1.material_slots[0].material = own
+cp = o1.copy(); sc.collection.objects.link(cp)
+core.apply_to(cp, h=0.16, mm_per_unit=1.0)
+cown, cg = cp.material_slots[0].material, core.object_group(cp)
+assert cown not in (own, None) and cg not in (None, grp) and cg in core.node_trees(cown), cown
+assert o1.material_slots[0].material is own and core.node_trees(own)[1:] == [grp]
+core.remove_from(cp); bpy.data.objects.remove(cp)
+_imgs = list(core.field_images(cg).values())
+bpy.data.materials.remove(cown); bpy.data.node_groups.remove(cg)
+for _i in _imgs: bpy.data.images.remove(_i)
+o1.material_slots[0].material = mat
+# Make Unique on a copy whose material was made single-user: the group holding the settings
+# is still shared, so the copy gets its own group first and the original keeps its settings
+cp = o1.copy(); sc.collection.objects.link(cp)
+cp.material_slots[0].material = mat.copy()
+for o in bpy.data.objects: o.select_set(o is cp)
+bpy.context.view_layer.objects.active = cp
+s1 = core.object_settings(o1)
+assert bpy.ops.fdm_sf.make_unique() == {"FINISHED"}
+assert core.object_settings(o1) is s1 and core.object_settings(cp) not in (None, s1)
+assert core.object_group(o1) is grp and core.object_group(cp) is not grp
+_us = core.object_settings(cp)
+core.remove_from(cp); bpy.data.objects.remove(cp); bpy.data.node_groups.remove(_us)
+for o in bpy.data.objects: o.select_set(o.name in names)
+bpy.context.view_layer.objects.active = o1
+assert len(bpy.data.node_groups) == ngr and len(bpy.data.images) == ni
 bpy.data.materials.remove(own); mat.node_tree.nodes.remove(mat.node_tree.nodes["UserEdit"])
 assert len(bpy.data.materials) == nm, (nm, len(bpy.data.materials))
 # field textures: packed by default, external EXRs named after .blend + object

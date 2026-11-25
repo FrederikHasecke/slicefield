@@ -380,6 +380,7 @@ class FDMSF_OT_make_unique(bpy.types.Operator):
 
     def execute(self, context):
         obj = context.active_object
+        core.own_group(obj)  # a Shift+D copy still shares the group that holds the settings
         ng = core.object_settings(obj)
         new = ng.copy()
         new.name = f"{core.SETTINGS_GROUP} - {obj.name}"

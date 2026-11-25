@@ -989,6 +989,41 @@ def object_group(obj):
     return ng
 
 
+def redirect(obj, prev, ng):
+    """Point obj's materials that use the look group prev at ng. A material that another
+    object also shows is copied first, with its edits, so only obj changes."""
+    import bpy
+    done = {}
+    for slot in obj.material_slots:
+        m = slot.material
+        if m is None or prev not in node_trees(m):
+            continue
+        if m.name not in done:
+            shared = any(o != obj and any(s.material == m for s in o.material_slots)
+                         for o in bpy.data.objects)
+            new = done[m.name] = m.copy() if shared else m
+            for n in group_nodes(new.node_tree, "fdm_sf"):
+                if n.node_tree == prev:
+                    n.node_tree = ng
+        if done[m.name] is not m:
+            slot.link = "OBJECT"  # through the mesh it would change the other objects too
+            slot.material = done[m.name]
+
+
+def own_group(obj):
+    """obj's look group. A Shift+D copy shares its original's group until it is sliced or
+    made unique; then it gets a copy, and its materials are pointed at it."""
+    import bpy
+    prev = object_group(obj)
+    if prev is None or not any(o != obj and object_group(o) == prev for o in bpy.data.objects):
+        return prev
+    ng = prev.copy()
+    ng.name = f"FDM_SliceField_{obj.name}"
+    obj["fdm_sf_group"] = ng
+    redirect(obj, prev, ng)
+    return ng
+
+
 def field_images(mat):
     """{kind: image} used by an FDM material or look group (also recognises 0.2.0 files)."""
     found = {}
@@ -1309,29 +1344,24 @@ def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
     write_exr(paths["index"], index, half=False)
     write_exr(paths["seam"], seams, half=True)
     imgs = {k: load_field_image(paths[k], k, pack) for k in FIELD_KINDS}
+    backup_slots(obj)
+    migrate_legacy(obj.data, keep=obj)
     old, prev = fdm_material(obj), object_group(obj)
     old_imgs = {*field_images(old).values(), *field_images(prev).values()}
     settings = settings or object_settings(obj) or settings_group()
     settings_group(settings.name)  # add any settings missing from older files
     name = f"FDM_SliceField_{obj.name}"
     # The look group is rebuilt in place, so the SliceField material and any other material
-    # using it keep their nodes. A Shift+D copy shares its original's group until it is
-    # sliced itself; then it gets its own.
-    shared = prev is not None and any(o != obj and object_group(o) == prev
-                                      for o in bpy.data.objects)
-    ng = bpy.data.node_groups.new(name, "ShaderNodeTree") if prev is None or shared else prev
+    # using it keep their nodes.
+    ng = own_group(obj) or bpy.data.node_groups.new(name, "ShaderNodeTree")
     ng["fdm_sf"] = True
     build_group(ng, A, b, lay, imgs["atlas"], imgs["index"], settings, mm_per_unit, imgs["seam"])
     obj["fdm_sf_group"] = ng
-    mat = old if old and ng is prev and prev in node_trees(old) else None
-    if mat is None and not (ng is prev and old is None):  # None: the user's materials stay
-        if old and prev in node_trees(old):  # the copy keeps the shared material's edits
-            mat = old.copy()
-            for n in group_nodes(mat.node_tree, "fdm_sf"):
-                n.node_tree = ng
-        else:
-            mat = build_material(name, ng)
+    mat = fdm_material(obj)
+    if prev is None or (mat is not None and ng not in node_trees(mat)):
+        mat = build_material(name, ng)
         assign_material(obj, mat)
+    # else the materials showing the group stay; none at all: the user's materials stay
     # Drop the previous material and images unless another object still uses them.
     drop_unused(old, old_imgs)
     ng.name = name

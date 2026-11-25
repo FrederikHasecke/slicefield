@@ -109,6 +109,8 @@ through the Normal so they follow the layer lines. You can edit the SliceField m
 or put your own material in the object's slot: slicing again rebuilds only the group and keeps
 both. The fields are in the object's own coordinates, so use the group only on that object.
 
+![The look group in user materials: as sliced, a paint band over the group's Normal, primer on the Wall mask, the Perimeter mask tinted](docs/images/own_materials.jpg)
+
 ## How it works
 
 Per pixel, the shader rebuilds the printed staircase from the print height and the surface
