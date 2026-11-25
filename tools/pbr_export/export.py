@@ -3,6 +3,10 @@ cameras, and render the SliceField look from those cameras with Cycles under the
 (also written as studio.hdr for the web viewers). tools/pbr_export/web_renders.py then renders
 the .glb in three.js and Babylon.js and puts the three side by side.
 
+It bakes twice through the add-on's background bake (a second Blender): the SliceField look
+(benchy.glb), and the object's material with a blue metallic band mixed over the look
+(benchy_paint.glb, files *_paint*).
+
     tools/check.sh run blender -b --factory-startup --python tools/pbr_export/export.py -- \
         --stl 3DBenchy.stl [--out out/pbr_export] [--size 4096] [--cpu]
 """
@@ -17,7 +21,7 @@ from mathutils import Vector
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 import fdm_slicefield as addon  # noqa: E402
-from fdm_slicefield import core  # noqa: E402
+from fdm_slicefield import bake, core  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 arg = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
@@ -76,8 +80,49 @@ core.apply_to(obj, mm_per_unit=1.0, h=0.2)
 print(f"SLICE {time.time() - t:.1f} s")
 bpy.ops.fdm_sf.filament_preset(preset="PLA")
 core.setting_socket(core.object_settings(obj), "color").default_value = (0.8, 0.25, 0.05, 1)
-res = core.bake_pbr(obj, "//textures", size=SIZE, samples=16)
-print(f"BAKE {res['seconds']} s, {res['texel_mm']:.4f} mm per texel")
+
+
+def background_bake(out_dir, source):
+    t = time.time()
+    job = bake.BakeJob([obj], out_dir, SIZE, samples=16, source=source)
+    while job.running():
+        time.sleep(0.2)
+    res = job.finish()
+    if job.failed:
+        raise RuntimeError(job.failed)
+    res = res[obj.name]
+    print(f"BAKE {source} {time.time() - t:.1f} s (background), {res['texel_mm']:.4f} mm per texel")
+    return res
+
+
+def paint_material(look):
+    """The look with a blue metallic band (6-9 mm above the bed) mixed over it."""
+    mat = bpy.data.materials.new("Benchy painted")
+    if mat.node_tree is None:
+        mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    group = nt.nodes.new("ShaderNodeGroup")
+    group.node_tree = core.object_group(obj)
+    paint = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    paint.inputs["Base Color"].default_value = (0.02, 0.08, 0.6, 1)
+    paint.inputs["Roughness"].default_value, paint.inputs["Metallic"].default_value = 0.25, 1.0
+    xyz = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(nt.nodes.new("ShaderNodeTexCoord").outputs["Object"], xyz.inputs[0])
+    above, below, band = (nt.nodes.new("ShaderNodeMath") for _ in range(3))
+    above.operation, below.operation, band.operation = "GREATER_THAN", "LESS_THAN", "MULTIPLY"
+    above.inputs[1].default_value, below.inputs[1].default_value = 6.0, 9.0
+    nt.links.new(xyz.outputs["Z"], above.inputs[0])
+    nt.links.new(xyz.outputs["Z"], below.inputs[0])
+    nt.links.new(above.outputs[0], band.inputs[0])
+    nt.links.new(below.outputs[0], band.inputs[1])
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(band.outputs[0], mix.inputs["Fac"])
+    nt.links.new(group.outputs["Shader"], mix.inputs[1])
+    nt.links.new(paint.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], nt.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
+    return mat
+
 
 c = sum((obj.matrix_world @ Vector(b) for b in obj.bound_box), Vector()) / 8
 cams = []
@@ -89,18 +134,21 @@ for name, loc, target in (("Product", c + Vector((70, -80, 55)), c),
     cam.location = loc
     cam.rotation_euler = (target - loc).to_track_quat("-Z", "Y").to_euler()
     cams.append(cam)
-for cam in cams:
-    sc.camera = cam
-    sc.render.filepath = os.path.join(OUT, f"blender_{cam.name.lower()}.png")
-    bpy.ops.render.render(write_still=True)
-
 look = obj.material_slots[0].material
-obj.material_slots[0].material = res["material"]
-bpy.ops.object.select_all(action="DESELECT")
-for o in [obj] + cams:
-    o.select_set(True)
-bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "benchy.glb"), use_selection=True,
-                          export_cameras=True, export_apply=True, export_tangents=True)
+for tag, source, mat in (("", "LOOK", look), ("_paint", "MATERIAL", paint_material(look))):
+    obj.material_slots[0].material = mat
+    res = background_bake(f"//textures{tag}", source)
+    for cam in cams:
+        sc.camera = cam
+        sc.render.filepath = os.path.join(OUT, f"blender_{cam.name.lower()}{tag}.png")
+        bpy.ops.render.render(write_still=True)
+    obj.material_slots[0].material = res["material"]
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in [obj] + cams:
+        o.select_set(True)
+    glb = os.path.join(OUT, f"benchy{tag}.glb")
+    bpy.ops.export_scene.gltf(filepath=glb, use_selection=True, export_cameras=True,
+                              export_apply=True, export_tangents=True)
+    print(f"GLB {os.path.basename(glb)} {os.path.getsize(glb) / 1e6:.1f} MB")
 obj.material_slots[0].material = look
 bpy.ops.wm.save_mainfile()
-print(f"GLB {os.path.getsize(os.path.join(OUT, 'benchy.glb')) / 1e6:.1f} MB")

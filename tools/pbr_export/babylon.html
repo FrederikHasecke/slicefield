@@ -14,7 +14,7 @@ const BG = 118;  // Blender's background as displayed
   scene.imageProcessingConfiguration.toneMappingEnabled = true;
   scene.imageProcessingConfiguration.toneMappingType = BABYLON.ImageProcessingConfiguration[q.get("tm") === "aces" ? "TONEMAPPING_ACES" : "TONEMAPPING_KHR_PBR_NEUTRAL"];
   const env = new BABYLON.HDRCubeTexture("studio.hdr", scene, 512); env.rotationY = rot * Math.PI / 2; scene.environmentTexture = env;
-  await BABYLON.SceneLoader.AppendAsync("./", "benchy.glb", scene);
+  await BABYLON.SceneLoader.AppendAsync("./", q.get("glb") || "benchy.glb", scene);
   const camera = scene.cameras.find(c => c.name === (cam ? "Macro" : "Product"));
   scene.activeCamera = camera;
   await scene.whenReadyAsync();
