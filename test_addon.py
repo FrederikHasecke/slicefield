@@ -414,6 +414,38 @@ _nmat, _ngrp = len(bpy.data.materials), len(bpy.data.node_groups)
 bake.bake_pbr(cyl, "//textures", size=1024, samples=1)            # same size: same UV map
 _uv2 = np.empty(len(cyl.data.loops) * 2); cyl.data.uv_layers.active.data.foreach_get("uv", _uv2)
 assert np.array_equal(_uv, _uv2) and len(bpy.data.materials) == _nmat
+assert bpy.data.materials["Cyl PBR"].use_fake_user, "unassigned PBR material lost on save"
+# maps of names that clean to the same stem do not overwrite each other
+_pa, _pb_ = (bpy.data.objects.new(n, None) for n in ("Part.001", "Part_001"))
+assert bake.map_paths(_pa, "/x")["normal"] != bake.map_paths(_pb_, "/x")["normal"]
+assert bake.map_paths(cyl, "/x")["normal"] == "/x/Cyl_normal.png"
+bpy.data.objects.remove(_pa); bpy.data.objects.remove(_pb_)
+# the unwrap touches only its object (not other selected meshes), and image textures without
+# a UV input keep reading the render UV map
+bpy.ops.mesh.primitive_cube_add(size=4, location=(60, 80, 2)); _c1 = bpy.context.object
+bpy.ops.mesh.primitive_cube_add(size=4, location=(70, 80, 2)); _c2 = bpy.context.object
+_c1.select_set(True); _c2.select_set(True)
+_uvc2 = np.empty(len(_c2.data.loops) * 2); _c2.data.uv_layers["UVMap"].data.foreach_get("uv", _uvc2)
+bake.bake_uv(_c1, 0.01)
+assert [u.name for u in _c2.data.uv_layers] == ["UVMap"] and _c2.data.uv_layers.active.name == "UVMap"
+_uvc2b = np.empty(len(_c2.data.loops) * 2); _c2.data.uv_layers["UVMap"].data.foreach_get("uv", _uvc2b)
+assert np.array_equal(_uvc2, _uvc2b) and _c1.select_get() and _c2.select_get()
+assert bpy.context.view_layer.objects.active == _c2
+assert _c1.data.uv_layers.active.name == bake.BAKE_UV
+assert [u.name for u in _c1.data.uv_layers if u.active_render] == ["UVMap"]
+for _o in (_c1, _c2): bpy.data.meshes.remove(_o.data)
+bpy.ops.object.select_all(action="DESELECT"); cyl.select_set(True)
+bpy.context.view_layer.objects.active = cyl
+# routing nodes (reroute, group input) pass shaders on: kept, not baked black
+_rw = bpy.data.materials.new("Reroute")
+if _rw.node_tree is None: _rw.use_nodes = True
+_rt = _rw.node_tree; _rt.nodes.clear()
+_p, _rr = _rt.nodes.new("ShaderNodeBsdfPrincipled"), _rt.nodes.new("NodeReroute")
+_rt.links.new(_p.outputs[0], _rr.inputs[0])
+_rt.links.new(_rr.outputs[0], _rt.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
+_unk = set(); bake._rewrite(_rt, "basecolor", {}, _unk)
+assert not _unk and _rr.inputs[0].links[0].from_node.bl_idname == "ShaderNodeEmission"
+bpy.data.materials.remove(_rw)
 # the rewrite: BSDFs become Emissions of the property, mixes stay, Transparent is reported
 _rw = bpy.data.materials.new("Rewrite")
 if _rw.node_tree is None: _rw.use_nodes = True

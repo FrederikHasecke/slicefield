@@ -12,6 +12,7 @@ The add-on bakes in a second Blender (worker()) on a saved copy of the file, so 
 responsive and Esc can stop it; bake_pbr() bakes in this Blender, for scripts.
 """
 import contextlib
+import hashlib
 import json
 import os
 import subprocess
@@ -41,40 +42,56 @@ BSDF_INPUTS = {
     "ShaderNodeBsdfSheen": ("Color", 1.0, 0.0),
     "ShaderNodeBsdfToon": ("Color", 1.0, 0.0),
 }
-COMBINE = ("ShaderNodeMixShader", "ShaderNodeAddShader")
+# Shader outputs that only combine or pass on other shaders: kept, their inputs are rewritten.
+COMBINE = ("ShaderNodeMixShader", "ShaderNodeAddShader", "NodeReroute", "NodeGroupInput")
 PROP = {"basecolor": 0, "roughness": 1, "metallic": 2}
 
 
 def bake_uv(obj, margin):
     """The UV map to bake into: BAKE_UV, made with Smart UV Project, islands `margin` apart
     (fraction of the map). Later bakes at the same margin keep it, so earlier maps stay
-    valid. It becomes the active and render map."""
+    valid. It becomes the active map (exporters compute tangents from it); the render map,
+    which image textures without a UV input read, stays as it was."""
     import bpy
     me = obj.data
     uv = me.uv_layers.get(BAKE_UV)
     if uv is None or me.get("fdm_sf_uv_margin") != margin:
+        render = next((u.name for u in me.uv_layers if u.active_render), None)
         uv = uv or me.uv_layers.new(name=BAKE_UV)
         me.uv_layers.active = uv
         view_layer = bpy.context.view_layer
         prev_active = view_layer.objects.active
-        with bpy.context.temp_override(active_object=obj, object=obj, selected_objects=[obj],
-                                       selected_editable_objects=[obj]):
-            sel = np.empty(len(me.polygons), bool)
-            me.polygons.foreach_get("select", sel)
+        # Edit mode takes every selected mesh along, whatever the context says: only obj.
+        others = [o for o in view_layer.objects if o != obj and o.select_get()]
+        was_selected = obj.select_get()
+        sel = np.empty(len(me.polygons), bool)
+        me.polygons.foreach_get("select", sel)
+        try:
+            for o in others:
+                o.select_set(False)
+            obj.select_set(True)
             view_layer.objects.active = obj
-            bpy.ops.object.mode_set(mode="EDIT")
-            bpy.ops.mesh.select_all(action="SELECT")
-            # correct_aspect would read the field atlas in the SliceField material
-            bpy.ops.uv.smart_project(island_margin=margin, margin_method="FRACTION",
-                                     area_weight=1.0, correct_aspect=False,
-                                     scale_to_bounds=False)
-            bpy.ops.object.mode_set(mode="OBJECT")
+            with bpy.context.temp_override(active_object=obj, object=obj,
+                                           selected_objects=[obj],
+                                           selected_editable_objects=[obj]):
+                bpy.ops.object.mode_set(mode="EDIT")
+                bpy.ops.mesh.select_all(action="SELECT")
+                # correct_aspect would read the field atlas in the SliceField material
+                bpy.ops.uv.smart_project(island_margin=margin, margin_method="FRACTION",
+                                         area_weight=1.0, correct_aspect=False,
+                                         scale_to_bounds=False)
+                bpy.ops.object.mode_set(mode="OBJECT")
+        finally:
             me.polygons.foreach_set("select", sel)
+            for o in others:
+                o.select_set(True)
+            obj.select_set(was_selected)
             view_layer.objects.active = prev_active
         me["fdm_sf_uv_margin"] = margin
+        if render is not None:  # a mesh without UVs gets ours as its render map too
+            me.uv_layers[render].active_render = True
         uv = me.uv_layers[BAKE_UV]  # edit mode reallocates the layers: the old handle is gone
     me.uv_layers.active = uv
-    uv.active_render = True
     return uv
 
 
@@ -145,8 +162,12 @@ def write_png(path, arr, bits):
 
 
 def map_paths(obj, out_dir):
+    """PNG paths per map. "Part.001" and "Part_001" both clean to "Part_001": a short hash
+    keeps them apart, as in core.field_paths."""
     import bpy
     stem = bpy.path.clean_name(obj.name)
+    if stem != obj.name:
+        stem += "_" + hashlib.blake2b(obj.name.encode(), digest_size=3).hexdigest()
     return {k: os.path.join(out_dir, f"{stem}_{k}.png") for k in MAPS + ("normal_dx",)}
 
 
@@ -312,7 +333,8 @@ def bake_maps(obj, out_dir, size, samples=16, directx=False, source="LOOK", uv_n
                                         normal_space="TANGENT", normal_r="POS_X",
                                         normal_g="POS_Y", normal_b="POS_Z", margin=MARGIN,
                                         margin_type="EXTEND", use_clear=True,
-                                        use_selected_to_active=False, target="IMAGE_TEXTURES")
+                                        use_selected_to_active=False, uv_layer=uv_name,
+                                        target="IMAGE_TEXTURES")
                 finally:
                     for slot, (link, m) in zip(obj.material_slots, saved):
                         slot.link, slot.material = link, m
@@ -346,6 +368,7 @@ def pbr_material(obj, paths, uv_name):
     import bpy
     name = f"{obj.name} PBR"
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat.use_fake_user = True  # not in a slot yet: without it, saving the file drops it
     if mat.node_tree is None:
         mat.use_nodes = True
     nt = mat.node_tree
