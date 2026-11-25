@@ -95,9 +95,21 @@ Live settings, changed at any time without slicing again:
 They are shared by every object using the *FDM SliceField Settings* node group; the copy icon
 gives the active object its own.
 
+The same settings are under *Properties → Material → SliceField*.
+
 The **×** next to the slice info restores the original materials. After a geometry edit the
 panel shows "Mesh changed: slice again". Slicing also adds an *FDM Phong* modifier at the end
 of the stack: leave it there, the material needs it on smooth-shaded meshes.
+
+**In your own materials:** the look is a node group per object, `FDM_SliceField_<object>`
+(Shader Editor: *Add → Group*). Its outputs are the full **Shader**, **Base Color**,
+**Roughness**, **Normal** (world space, for any BSDF's Normal input) and the masks **Wall**,
+**Perimeter**, **Seam** and **Outline Map**. Mix the Shader with paint or wear, or run decals
+through the Normal so they follow the layer lines. You can edit the SliceField material itself
+or put your own material in the object's slot: slicing again rebuilds only the group and keeps
+both. The fields are in the object's own coordinates, so use the group only on that object.
+
+![The look group in user materials: as sliced, a paint band over the group's Normal, primer on the Wall mask, the Perimeter mask tinted](docs/images/own_materials.jpg)
 
 ## How it works
 

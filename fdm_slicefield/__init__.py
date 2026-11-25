@@ -41,7 +41,7 @@ _frames = {}  # scene name -> last frame seen by _on_depsgraph
 def active_settings(context):
     obj = context.active_object
     if obj and obj.type == "MESH":
-        ng = core.settings_of(core.fdm_material(obj))
+        ng = core.object_settings(obj)
         if ng:
             return ng
     return bpy.data.node_groups.get(core.SETTINGS_GROUP)
@@ -231,7 +231,7 @@ class SliceJob:
                 if obj is None:
                     raise RuntimeError("object no longer exists")
                 self.new_mod = core.phong_modifier(obj) is None
-                own = core.settings_of(core.fdm_material(obj))
+                own = core.object_settings(obj)
                 self.steps = core.apply_steps(obj, settings=own or self.shared, **self.kw)
                 args = next(self.steps)  # reads the mesh: main thread
             except Exception as e:
@@ -376,17 +376,18 @@ class FDMSF_OT_make_unique(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return obj and obj.type == "MESH" and core.fdm_material(obj)
+        return obj and obj.type == "MESH" and core.object_settings(obj)
 
     def execute(self, context):
         obj = context.active_object
-        mat = core.fdm_material(obj)
-        ng = core.settings_of(mat)
+        core.own_group(obj)  # a Shift+D copy still shares the group that holds the settings
+        ng = core.object_settings(obj)
         new = ng.copy()
         new.name = f"{core.SETTINGS_GROUP} - {obj.name}"
-        for n in mat.node_tree.nodes:
-            if n.bl_idname == "ShaderNodeGroup" and n.node_tree == ng:
-                n.node_tree = new
+        for nt in core.node_trees(core.object_group(obj) or core.fdm_material(obj)):
+            for n in core.group_nodes(nt, "fdm_sf_settings"):
+                if n.node_tree == ng:
+                    n.node_tree = new
         return {"FINISHED"}
 
 
@@ -512,11 +513,40 @@ class FDMSF_PT_main(bpy.types.Panel):
 
         ng = active_settings(context)
         if ng:
-            layout.operator_menu_enum("fdm_sf.filament_preset", "preset", text="Filament Preset")
-            row = layout.row(align=True)
-            row.label(text=ng.name, icon="NODETREE")
-            row.operator("fdm_sf.make_unique", text="", icon="DUPLICATE")
-            layout.prop(props, "diagnostic")
+            _draw_look(layout, context, ng)
+
+
+def _draw_look(layout, context, ng):
+    layout.operator_menu_enum("fdm_sf.filament_preset", "preset", text="Filament Preset")
+    row = layout.row(align=True)
+    row.label(text=ng.name, icon="NODETREE")
+    row.operator("fdm_sf.make_unique", text="", icon="DUPLICATE")
+    layout.prop(context.scene.fdm_sf, "diagnostic")
+
+
+class FDMSF_PT_material(bpy.types.Panel):
+    bl_space_type, bl_region_type, bl_context = "PROPERTIES", "WINDOW", "material"
+    bl_label = "SliceField"
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and obj.type == "MESH" and core.object_settings(obj) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        obj = context.active_object
+        _draw_look(layout, context, core.object_settings(obj))
+        group = core.object_group(obj)
+        if group:
+            # The fields are in this object's coordinates: on another object they do not fit.
+            _wrap(layout, context, f'Add > Group > "{group.name}" puts this look in any '
+                                   f'material of {obj.name}: the full shader, or its normal, '
+                                   'roughness, colour and masks.')
+        else:
+            layout.label(text="Slice again to get the node group", icon="INFO")
 
 
 def present_settings(ng, keys):
@@ -524,7 +554,11 @@ def present_settings(ng, keys):
     return [k for k in keys if k in ng.nodes]
 
 
-def _settings_panel(title, keys, closed):
+VIEW3D_SPACE = {"bl_space_type": "VIEW_3D", "bl_region_type": "UI", "bl_category": "SliceField"}
+MATERIAL_SPACE = {"bl_space_type": "PROPERTIES", "bl_region_type": "WINDOW", "bl_context": "material"}
+
+
+def _settings_panel(title, keys, closed, parent="FDMSF_PT_main", space=VIEW3D_SPACE):
     def draw(self, context):
         layout = self.layout
         layout.use_property_split = True
@@ -535,16 +569,18 @@ def _settings_panel(title, keys, closed):
             layout.prop(core.setting_socket(ng, k), "default_value", text=LABELS[k])
         if len(shown) < len(keys):  # sliced before these settings existed
             layout.label(text="Slice again to enable", icon="INFO")
-    return type(f"FDMSF_PT_{title.replace(' ', '_').lower()}", (bpy.types.Panel,), {
-        "bl_space_type": "VIEW_3D", "bl_region_type": "UI", "bl_category": "SliceField",
-        "bl_parent_id": "FDMSF_PT_main", "bl_label": title,
+    prefix = "" if parent == "FDMSF_PT_main" else "material_"
+    return type(f"FDMSF_PT_{prefix}{title.replace(' ', '_').lower()}", (bpy.types.Panel,), {
+        **space, "bl_parent_id": parent, "bl_label": title,
         "bl_options": {"DEFAULT_CLOSED"} if closed else set(),
         "poll": classmethod(lambda cls, context: active_settings(context) is not None),
         "draw": draw})
 
 
 classes = [FDMSF_Props, FDMSF_OT_slice, FDMSF_OT_filament_preset, FDMSF_OT_make_unique,
-           FDMSF_OT_remove, FDMSF_OT_use_mm, FDMSF_PT_main] + [_settings_panel(*g) for g in GROUPS]
+           FDMSF_OT_remove, FDMSF_OT_use_mm, FDMSF_PT_main, FDMSF_PT_material] + [
+    _settings_panel(*g) for g in GROUPS] + [
+    _settings_panel(*g, "FDMSF_PT_material", MATERIAL_SPACE) for g in GROUPS]
 
 
 def register():
