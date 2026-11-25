@@ -11,6 +11,25 @@ permissions:
   contents: read
 
 jobs:
+  commits:
+    name: Conventional commits
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # release-please ignores any other subject: the change would never be released
+      - name: Check commit subjects
+        run: |
+          bad=$(git log --no-merges --format='%h %s' \
+            "origin/${{ github.base_ref }}..${{ github.event.pull_request.head.sha }}" \
+            | grep -vE '^[0-9a-f]+ (feat|fix|perf|docs|test|refactor|build|ci|chore|style|revert)(\([^)]+\))?!?: ' || true)
+          if [ -n "$bad" ]; then
+            echo "Not Conventional Commits (type(scope): subject):"; echo "$bad"; exit 1
+          fi
+
   pytest:
     name: pytest (field maths, no Blender)
     runs-on: ubuntu-latest
@@ -155,8 +174,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # release notes = this version's CHANGELOG section
-          awk -v v="[${GITHUB_REF_NAME#v}]" '/^## \[/ { p = index($0, v) } p' CHANGELOG.md > notes.md
-          test -s notes.md || { echo "no CHANGELOG.md section for $GITHUB_REF_NAME"; exit 1; }
-          gh release create "$GITHUB_REF_NAME" dist/*.zip --title "$GITHUB_REF_NAME" \
-            --notes-file notes.md
+          # release-please creates the release with its notes; a hand-pushed tag has none yet
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.zip --clobber
+          else
+            awk -v v="[${GITHUB_REF_NAME#v}]" '/^## \[/ { p = index($0, v) } p' CHANGELOG.md > notes.md
+            test -s notes.md || { echo "no CHANGELOG.md section for $GITHUB_REF_NAME"; exit 1; }
+            gh release create "$GITHUB_REF_NAME" dist/*.zip --title "$GITHUB_REF_NAME" \
+              --notes-file notes.md
+          fi
