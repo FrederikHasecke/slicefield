@@ -110,7 +110,7 @@ The SliceField material is linked to the object, so the **×** next to the slice
 original materials. After a geometry edit the panel shows "Mesh changed: slice again".
 
 **Seam:** *Rear* (back of every loop), *Aligned* (default; follows the layer below, snaps to a
-sharp corner) or *Random*. Walls get a small bulge there.
+sharp corner), *Random* or *None*. Walls get a small bulge at the seam; *None* leaves them smooth.
 
 **Live settings** are shared by every object using the *FDM SliceField Settings* node group;
 the copy icon gives the active object its own.
