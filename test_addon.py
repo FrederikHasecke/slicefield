@@ -50,6 +50,9 @@ _nt = core.fdm_material(o1).node_tree
 _bsdf = next(n for n in _nt.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
 assert _bsdf.inputs["Normal"].links[0].from_node.operation == "NORMALIZE", "reflection guard missing"
 assert any(n.bl_idname == "ShaderNodeNewGeometry" for n in _nt.nodes), "reflection guard needs Incoming"
+for _tree in (_nt, g1, core.phong_node_group()):           # a link into a hidden socket is ignored
+    _bad = [(l.to_node.bl_idname, l.to_socket.identifier) for l in _tree.links if not l.to_socket.enabled]
+    assert not _bad, (_tree.name, _bad)
 A._check_dirty(); assert not A.STALE, A.STALE                 # material swap is not a mesh change
 assert bpy.ops.fdm_sf.filament_preset(preset="PETG") == {"FINISHED"}
 assert abs(core.setting_socket(g1, "roughness").default_value - 0.22) < 1e-6

@@ -784,7 +784,7 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
     D = n_obj.d + 1
     xf = g.node("ShaderNodeVectorTransform", D, vector_type="NORMAL",
                 convert_from="OBJECT", convert_to="WORLD")
-    g.feed(xf.inputs[0], n_obj)
+    g.feed(xf.inputs["Vector"], n_obj)  # by name: Blender 5.3 put a hidden input first
     n_w = S(g, xf.outputs[0], D)
     # Reflection guard. A tread normal points straight up, so on a slope its mirror ray can
     # dip below the surface. Cycles then bends the normal per facet of the render mesh, which
@@ -792,7 +792,7 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
     # normal instead: where the ray gets within OCC_T of the surface, blend towards it.
     xs = g.node("ShaderNodeVectorTransform", D, vector_type="NORMAL",
                 convert_from="OBJECT", convert_to="WORLD")
-    g.feed(xs.inputs[0], No)
+    g.feed(xs.inputs["Vector"], No)
     ns_w = g.vm("NORMALIZE", S(g, xs.outputs[0], D))
     V = S(g, g.node("ShaderNodeNewGeometry", D).outputs["Incoming"], D)
     R = g.vm("SUBTRACT", g.vm("SCALE", n_w, 2.0 * g.dot(n_w, V)), V)

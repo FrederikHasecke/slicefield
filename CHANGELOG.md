@@ -6,6 +6,12 @@ section below as the GitHub release notes.
 
 ## [Unreleased]
 
+### Fixed
+- Blender 5.3: the layer and bead relief was missing (flat, evenly lit surface in Cycles and
+  EEVEE). 5.3 added a hidden input to the Vector Transform node, so the shading normal went
+  into the wrong socket. Objects sliced in 5.3 with 0.3.0 need slicing again; files sliced in
+  older Blender versions were not affected.
+
 ### Added
 - Render regression check (`tools/check.sh render`, run in CI on Blender 5.2): a fixed scene
   rendered small with Cycles and EEVEE on the CPU, compared with reference images in
