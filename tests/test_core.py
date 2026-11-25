@@ -157,6 +157,11 @@ class TestSeam:
         far = core.seam_lookup(lay, seam, np.array([3]), np.array([0.0]), np.array([-5.0]))
         assert far[0] > 100  # no seam stored near the front
 
+    def test_none_stores_no_seam(self, core):
+        P, tri = two_boxes()
+        _, _, _, seam = core.build_fields(P, tri, h=0.2, seam="NONE")
+        assert (seam == core.SEAM_NONE).all()
+
     def test_unknown_mode(self, core):
         P, tri = two_boxes()
         with pytest.raises(ValueError):

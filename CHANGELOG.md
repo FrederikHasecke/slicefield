@@ -7,6 +7,8 @@ section below as the GitHub release notes.
 ## [Unreleased]
 
 ### Added
+- Seam: *None* option for renders that should not show the zits. Walls stay smooth; the seam
+  texture is still written (all empty), so the field layout is unchanged.
 - `tools/benchy_demo.py` and `tools/benchy_video.py`: a 3DBenchy tutorial scene (STL import,
   millimetre units, slicing, six filament presets, four HDRI lights, macro) rendered with Cycles
   on the GPU, and the captioned video. README tutorial section with stills.

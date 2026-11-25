@@ -99,7 +99,7 @@ OCC_T = 0.25  # mirror-ray clearance (cos) below which a tread blends to the smo
 
 # Seam: where each layer's loops start and end. Placement is chosen from the slice
 # ("Set before slicing"); walls within SEAM_R of it get a zit of SEAM_ZIT peak height.
-SEAM_MODES = ("REAR", "ALIGNED", "RANDOM")
+SEAM_MODES = ("REAR", "ALIGNED", "RANDOM", "NONE")
 SEAM = "ALIGNED"
 SEAM_R = 0.3  # mm
 SEAM_ZIT = 0.04  # mm, scaled by "relief"
@@ -252,6 +252,8 @@ def build_seams(V, lay, mode=SEAM, progress=None):
     h, nl, lx, nbx, nby = lay["h"], lay["nl"], lay["lx"], lay["nbx"], lay["nby"]
     bs = BLOCK * lay["texel"]
     img = np.full((lay["ih"], lay["iw"], 4), SEAM_NONE, np.float32)
+    if mode == "NONE":  # no seam stored anywhere: the walls stay smooth
+        return img
     order = np.argsort(V[:, :, 2].min(1))
     Vs = V[order]
     zmin, zmax = Vs[:, :, 2].min(1), Vs[:, :, 2].max(1)
