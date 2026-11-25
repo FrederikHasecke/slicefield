@@ -7,6 +7,9 @@ section below as the GitHub release notes.
 ## [Unreleased]
 
 ### Added
+- `tools/benchy_demo.py` and `tools/benchy_video.py`: a 3DBenchy tutorial scene (STL import,
+  millimetre units, slicing, six filament presets, four HDRI lights, macro) rendered with Cycles
+  on the GPU, and the captioned video. README tutorial section with stills.
 - Render regression check (`tools/check.sh render`, run in CI on Blender 5.2): a fixed scene
   rendered small with Cycles and EEVEE on the CPU, compared with reference images in
   `tests/render/ref/`.

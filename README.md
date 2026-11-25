@@ -49,6 +49,38 @@ Seam placement, lit (top) and in Diagnostic View (bottom, seam in yellow):
 
 ![Seam placement: Rear, Aligned, Random](docs/images/seam.jpg)
 
+## Tutorial: slicing the 3DBenchy
+
+![3DBenchy in PLA under studio light, sliced with SliceField](docs/images/benchy_hero.jpg)
+
+The steps from STL to a printed look, in Cycles on the GPU with an HDRI:
+
+1. **Import** the STL (*File → Import → STL*, scale 1).
+2. **Units:** *Scene Properties → Units*: Unit Scale 0.001, Length Millimeters, so the boat is
+   60 × 31 × 48 mm. (Or click *Use 1 Unit = 1 mm* in the SliceField panel.)
+3. **Slice & Apply** in the SliceField panel: 0.2 mm layers; 30 s for this 243k-triangle model.
+4. **Pick a filament preset** and a color.
+5. **Light it:** an HDRI in the World, Cycles with *Device: GPU Compute*, denoising on.
+
+![The filament presets on the Benchy](docs/images/benchy_filaments.jpg)
+
+![Benchy hull and cabin at macro distance: layer steps, beads and the seam](docs/images/benchy_macro.jpg)
+
+![Tutorial video preview: filament presets](docs/images/benchy_preview.webp)
+
+The scene and frames come from `tools/benchy_demo.py` (1920×1080, 128 samples, denoised, 1.5 h on one RTX 3080 Ti for
+the 780 frames, plus 30 s of slicing);
+`tools/benchy_video.py` adds the captions and encodes the video. Download the
+[3DBenchy](https://www.3dbenchy.com) (CC0, by Creative Tools) and CC0 HDRIs from
+[Poly Haven](https://polyhaven.com/hdris) (`studio.exr`, `sunrise.exr`, `city.exr`,
+`courtyard.exr` in one folder), then:
+
+```bash
+tools/check.sh run blender -b --factory-startup --python tools/benchy_demo.py -- \
+    --stl 3DBenchy.stl --hdri-dir path/to/hdris --shot all --res 1920 --samples 128 --denoise
+python3 tools/benchy_video.py
+```
+
 ## Install
 
 Blender 4.2 or newer on Windows, macOS (Intel and Apple Silicon) or Linux (x64 and ARM).
