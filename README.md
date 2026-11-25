@@ -101,7 +101,7 @@ The **×** next to the slice info restores the original materials. After a geome
 panel shows "Mesh changed: slice again". Slicing also adds an *FDM Phong* modifier at the end
 of the stack: leave it there, the material needs it on smooth-shaded meshes.
 
-**In your own materials:** the look is a node group per object, *FDM_SliceField_<object>*
+**In your own materials:** the look is a node group per object, `FDM_SliceField_<object>`
 (Shader Editor: *Add → Group*). Its outputs are the full **Shader**, **Base Color**,
 **Roughness**, **Normal** (world space, for any BSDF's Normal input) and the masks **Wall**,
 **Perimeter**, **Seam** and **Outline Map**. Mix the Shader with paint or wear, or run decals

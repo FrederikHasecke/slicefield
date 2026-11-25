@@ -7,7 +7,7 @@ section below as the GitHub release notes.
 ## [Unreleased]
 
 ### Added
-- The look is now a node group per object (*FDM_SliceField_<object>*) with Shader, Base Color,
+- The look is now a node group per object (`FDM_SliceField_<object>`) with Shader, Base Color,
   Roughness, Normal and mask (Wall, Perimeter, Seam, Outline Map) outputs, for use in your own
   materials. The SliceField material only shows the group, so it can be edited; slicing again
   rebuilds the group in place and keeps both that material and user materials wired to it.
