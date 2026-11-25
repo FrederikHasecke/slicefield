@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Babylon.js</title>
+<style>html,body{margin:0;background:#2e2e2e}canvas{display:block;width:1280px;height:960px}</style>
+<script src="https://cdn.jsdelivr.net/npm/babylonjs@7.54.0/babylon.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/babylonjs-loaders@7.54.0/babylonjs.loaders.min.js"></script>
+</head><body><canvas id="c" width="1280" height="960"></canvas><script>
+const BG = 118;  // Blender's background as displayed
+(async () => {
+  const q = new URLSearchParams(location.search), cam = +q.get("cam"), rot = +(q.get("rot") || 0), tag = q.get("tag") || "";
+  const canvas = document.getElementById("c");
+  const engine = new BABYLON.Engine(canvas, true, { preserveDrawingBuffer: true });
+  engine.setSize(1280, 960);
+  const scene = new BABYLON.Scene(engine);
+  scene.clearColor = new BABYLON.Color4(BG / 255, BG / 255, BG / 255, 1);
+  scene.imageProcessingConfiguration.toneMappingEnabled = true;
+  scene.imageProcessingConfiguration.toneMappingType = BABYLON.ImageProcessingConfiguration[q.get("tm") === "aces" ? "TONEMAPPING_ACES" : "TONEMAPPING_KHR_PBR_NEUTRAL"];
+  const env = new BABYLON.HDRCubeTexture("studio.hdr", scene, 512); env.rotationY = rot * Math.PI / 2; scene.environmentTexture = env;
+  await BABYLON.SceneLoader.AppendAsync("./", "benchy.glb", scene);
+  const camera = scene.cameras.find(c => c.name === (cam ? "Macro" : "Product"));
+  scene.activeCamera = camera;
+  await scene.whenReadyAsync();
+  for (let i = 0; i < 5; i++) scene.render();
+  const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+  await fetch(`/save?name=babylon_${camera.name.toLowerCase()}${tag}.png`, { method: "POST", body: blob });
+  document.title = "done";
+})();
+</script></body></html>

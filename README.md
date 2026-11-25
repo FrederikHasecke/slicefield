@@ -122,6 +122,8 @@ your edits to the material. Layer lines need about three texels per layer: the 3
 4096 px gets 0.046 mm texels (18 s on the GPU), enough for 0.2 mm layers; the operator warns
 and names a size when the map is too coarse.
 
+![The 3DBenchy as sliced in Blender (Cycles), and its exported .glb in three.js and Babylon.js](docs/images/pbr_export_product.jpg)
+
 ## How it works
 
 Per pixel, the shader rebuilds the printed staircase from the print height and the surface

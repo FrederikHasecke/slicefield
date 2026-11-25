@@ -53,6 +53,10 @@ slicefield.bake_pbr(obj, "//textures", size=4096)  # PNG maps + "<object> PBR" m
 `tools/slicefield.py` slices headless and `tools/render_tests.py` renders test scenes; see their
 docstrings for the options.
 
+`tools/pbr_export/` checks the PBR export outside Blender: `export.py` bakes and exports the
+3DBenchy as `.glb` and renders the SliceField look with Cycles, `web_renders.py` renders the
+`.glb` in three.js and Babylon.js (headless Chrome) and writes side-by-side sheets.
+
 ## Diagnostic View
 
 The Diagnostic View toggle in the panel replaces the look with what the shader sees:
