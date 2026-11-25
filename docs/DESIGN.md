@@ -53,6 +53,14 @@
    layer lines and outlines on low-poly smooth meshes come out round. Phong tessellation is
    only C0, so on very coarse meshes layer lines can kink slightly at triangle edges, and the
    silhouette stays polygonal.
+9. **Look group:** the whole graph lives in one shader node group per object
+   (`FDM_SliceField_<object>`), which nests the shared settings group and outputs the full
+   shader, base colour, roughness, the final world-space normal and the classification masks.
+   The SliceField material is only that group and a Material Output. Slicing again clears and
+   refills the group's nodes but keeps its output sockets, so links to it in the SliceField
+   material or in user materials survive. A Shift+D copy shares the group until it is sliced
+   itself; then it gets its own group and a copy of the material. Blender flattens groups at
+   compile time and drops unused outputs, so the group costs nothing per pixel.
 
 `self_check()` verifies the atlas packing and lookup against exact distances on a plate
 with a hole (max error 0.017 mm at the hole corner) and the layer convention under 1e-4 mm noise.
