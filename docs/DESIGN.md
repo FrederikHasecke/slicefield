@@ -61,6 +61,20 @@
    material or in user materials survive. A Shift+D copy shares the group until it is sliced
    itself; then it gets its own group and a copy of the material. Blender flattens groups at
    compile time and drops unused outputs, so the group costs nothing per pixel.
+10. **PBR bake:** Cycles has no base-colour pass, and its roughness pass counts the diffuse
+   closure as roughness 1. So colour, roughness and metallic are EMIT bakes of temporary copies
+   of the materials in which every BSDF (also inside node groups) is an Emission of that
+   property; Mix Shader factors stay, so a mix bakes as the same mix. *SliceField Look* bakes a
+   temporary material that shows only the look group. The normal is the NORMAL pass
+   (tangent space) of the materials as they are. The maps go to float images and are written
+   as 8-bit sRGB, 8-bit and 16-bit PNGs. The bake views each texel from above the surface, so
+   the reflection guard sees `V = n_s`; that normal matched renders of the look better than the
+   unguarded one (sphere macro, mean abs difference 0.032 vs 0.085). The UV map is Smart UV
+   Project with one bake margin (16 px) between islands; a tighter repack (`pack_islands`,
+   concave) costs 2–20 s for at most 17 % finer texels, so it is left out. The add-on bakes in
+   a second Blender on a saved copy of the file (`bake.BakeJob`, with this session's Cycles
+   devices), so the UI stays responsive and Esc only has to stop that process; the 3DBenchy at
+   4096 px takes 19.7 s that way against 18.0 s in the same Blender.
 
 `self_check()` verifies the atlas packing and lookup against exact distances on a plate
 with a hole (max error 0.017 mm at the hole corner) and the layer convention under 1e-4 mm noise.

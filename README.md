@@ -111,6 +111,28 @@ both. The fields are in the object's own coordinates, so use the group only on t
 
 ![The look group in user materials: as sliced, a paint band over the group's Normal, primer on the Wall mask, the Perimeter mask tinted](docs/images/own_materials.jpg)
 
+**Export to other engines:** *SliceField → Export PBR Maps* bakes with Cycles into PNG maps
+for game engines and other tools: `<object>_basecolor` (sRGB), `_roughness`, `_metallic` (only
+when something is metallic) and `_normal` (tangent space, 16 bit, OpenGL as in Blender, glTF,
+Unity and Godot; tick *DirectX Normal Map* for an extra `_normal_dx` for Unreal). It also makes
+an `<object> PBR` material from the maps: put it in the object's slot before exporting glTF, FBX
+or USD.
+
+- **Source:** *SliceField Look* bakes the look as sliced. *Object's Materials* bakes what the
+  slots show, so paint, decals or wear mixed over the look come along. Shaders without a base
+  colour (Transparent, Holdout, ...) bake as black, and the operator names them.
+- **UV Map:** the first bake unwraps the mesh into a *SliceField Bake* UV map (Smart UV
+  Project), or pick *Active UV Map* to use your own.
+- **Size:** layer lines need about three texels per layer. The 3DBenchy at 4096 px gets 0.046 mm
+  texels, enough for 0.2 mm layers; the operator warns and names a size when the map is too
+  coarse.
+- The bake runs in a second Blender on a copy of the file, so you can look around while it
+  works (the 3DBenchy at 4096 px: 20 s on the GPU); **Esc** cancels.
+
+![The 3DBenchy as sliced in Blender (Cycles), and its exported .glb in three.js and Babylon.js](docs/images/pbr_export_product.jpg)
+
+![A paint band mixed over the look in Blender, and the same material baked with Object's Materials in three.js and Babylon.js](docs/images/pbr_export_paint_product.jpg)
+
 ## How it works
 
 Per pixel, the shader rebuilds the printed staircase from the print height and the surface

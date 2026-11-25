@@ -47,10 +47,16 @@ footer to a commit.
 ```python
 import slicefield  # with tools/ on sys.path
 slicefield.apply_to(obj, h=0.2)
+slicefield.bake_pbr(obj, "//textures", size=4096)  # PNG maps + "<object> PBR" material
 ```
 
 `tools/slicefield.py` slices headless and `tools/render_tests.py` renders test scenes; see their
 docstrings for the options.
+
+`tools/pbr_export/` checks the PBR export outside Blender: `export.py` bakes the 3DBenchy
+(the look, and a paint band mixed over it) through the add-on's background bake, exports both
+as `.glb` and renders them with Cycles; `web_renders.py` renders the `.glb` files in three.js
+and Babylon.js (headless Chrome) and writes side-by-side sheets.
 
 ## Diagnostic View
 

@@ -370,5 +370,171 @@ bpy.context.view_layer.objects.active = None
 solo.select_set(True)
 assert [o.name for o in A._selected_meshes(bpy.context, None)] == ["Solo"]
 assert bpy.ops.fdm_sf.use_mm() == {"FINISHED"} and scn.fdm_sf.units == "MM"
+# PBR bake: maps written, the object's slots and the render engine come back, and a plain
+# material on the maps is made; a re-bake reuses the UV map
+from fdm_slicefield import bake
+import time
+bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=10, depth=8, location=(0, 80, 4),
+                                    calc_uvs=False)
+cyl = bpy.context.object; cyl.name = "Cyl"
+core.apply_to(cyl, h=0.2, mm_per_unit=1.0)
+core.setting_socket(core.object_settings(cyl), "color").default_value = (0.8, 0.2, 0.05, 1.0)
+try:
+    bake.bake_pbr(cyl, "//tex", uv="ACTIVE")
+    raise AssertionError("ACTIVE without a UV map should fail")
+except RuntimeError:
+    pass
+bpy.ops.object.select_all(action="DESELECT")
+cyl.select_set(True); bpy.context.view_layer.objects.active = cyl
+_look, _engine = cyl.material_slots[0].material, scn.render.engine
+scn.fdm_sf.bake_size, scn.fdm_sf.bake_samples, scn.fdm_sf.bake_directx = "1024", 1, True
+assert bpy.ops.fdm_sf.bake_pbr() == {"FINISHED"}                 # exec: in this Blender
+assert cyl.material_slots[0].material is _look and scn.render.engine == _engine
+assert cyl.data.uv_layers.active.name == bake.BAKE_UV
+_pbr = bpy.data.materials[f"{cyl.name} PBR"]
+_tex = {n.image.name: n.image for n in _pbr.node_tree.nodes if n.bl_idname == "ShaderNodeTexImage"}
+assert sorted(_tex) == sorted(f"Cyl_{k}.png" for k in ("basecolor", "roughness", "normal")), _tex
+def _px(name, d="textures", size=1024):
+    im = bpy.data.images.load(bpy.path.abspath(f"//{d}/{name}.png"), check_existing=True)
+    im.colorspace_settings.is_data = "normal" in name   # _normal_dx is not loaded by the bake
+    im.reload()
+    a = np.empty(len(im.pixels), np.float32); im.pixels.foreach_get(a)
+    assert im.size[:] == (size, size), im.size[:]
+    return a.reshape(-1, 4)
+_bc, _n, _ndx, _r = _px("Cyl_basecolor"), _px("Cyl_normal"), _px("Cyl_normal_dx"), _px("Cyl_roughness")
+_red = bake.srgb(np.array([0.8, 0.2, 0.05]))
+assert np.abs(np.median(_bc[:, :3], 0) - _red).max() < 0.1, (np.median(_bc[:, :3], 0), _red)
+assert np.median(_n[:, 2]) > 0.8 and _n[:, :2].std(0).max() > 0.05, (np.median(_n, 0), _n.std(0))  # layer lines (islands may be rotated)
+assert np.abs(_ndx[:, 1] - (1.0 - _n[:, 1])).max() < 1e-3                 # DirectX: Y flipped
+assert np.abs(_ndx[:, [0, 2]] - _n[:, [0, 2]]).max() < 1e-6
+_t = bake.texel_mm(cyl, bake.BAKE_UV, 1024)
+assert 0.02 < _t < 0.1, _t                                     # ~0.045 mm: 1131 mm² on ~half of 1024²
+_uv = np.empty(len(cyl.data.loops) * 2); cyl.data.uv_layers.active.data.foreach_get("uv", _uv)
+_nmat, _ngrp = len(bpy.data.materials), len(bpy.data.node_groups)
+bake.bake_pbr(cyl, "//textures", size=1024, samples=1)            # same size: same UV map
+_uv2 = np.empty(len(cyl.data.loops) * 2); cyl.data.uv_layers.active.data.foreach_get("uv", _uv2)
+assert np.array_equal(_uv, _uv2) and len(bpy.data.materials) == _nmat
+assert bpy.data.materials["Cyl PBR"].use_fake_user, "unassigned PBR material lost on save"
+# maps of names that clean to the same stem do not overwrite each other
+_pa, _pb_ = (bpy.data.objects.new(n, None) for n in ("Part.001", "Part_001"))
+assert bake.map_paths(_pa, "/x")["normal"] != bake.map_paths(_pb_, "/x")["normal"]
+assert bake.map_paths(cyl, "/x")["normal"] == "/x/Cyl_normal.png"
+bpy.data.objects.remove(_pa); bpy.data.objects.remove(_pb_)
+# the unwrap touches only its object (not other selected meshes), and image textures without
+# a UV input keep reading the render UV map
+bpy.ops.mesh.primitive_cube_add(size=4, location=(60, 80, 2)); _c1 = bpy.context.object
+bpy.ops.mesh.primitive_cube_add(size=4, location=(70, 80, 2)); _c2 = bpy.context.object
+_c1.select_set(True); _c2.select_set(True)
+_uvc2 = np.empty(len(_c2.data.loops) * 2); _c2.data.uv_layers["UVMap"].data.foreach_get("uv", _uvc2)
+bake.bake_uv(_c1, 0.01)
+assert [u.name for u in _c2.data.uv_layers] == ["UVMap"] and _c2.data.uv_layers.active.name == "UVMap"
+_uvc2b = np.empty(len(_c2.data.loops) * 2); _c2.data.uv_layers["UVMap"].data.foreach_get("uv", _uvc2b)
+assert np.array_equal(_uvc2, _uvc2b) and _c1.select_get() and _c2.select_get()
+assert bpy.context.view_layer.objects.active == _c2
+assert _c1.data.uv_layers.active.name == bake.BAKE_UV
+assert [u.name for u in _c1.data.uv_layers if u.active_render] == ["UVMap"]
+for _o in (_c1, _c2): bpy.data.meshes.remove(_o.data)
+bpy.ops.object.select_all(action="DESELECT"); cyl.select_set(True)
+bpy.context.view_layer.objects.active = cyl
+# routing nodes (reroute, group input) pass shaders on: kept, not baked black
+_rw = bpy.data.materials.new("Reroute")
+if _rw.node_tree is None: _rw.use_nodes = True
+_rt = _rw.node_tree; _rt.nodes.clear()
+_p, _rr = _rt.nodes.new("ShaderNodeBsdfPrincipled"), _rt.nodes.new("NodeReroute")
+_rt.links.new(_p.outputs[0], _rr.inputs[0])
+_rt.links.new(_rr.outputs[0], _rt.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
+_unk = set(); bake._rewrite(_rt, "basecolor", {}, _unk)
+assert not _unk and _rr.inputs[0].links[0].from_node.bl_idname == "ShaderNodeEmission"
+bpy.data.materials.remove(_rw)
+# the rewrite: BSDFs become Emissions of the property, mixes stay, Transparent is reported
+_rw = bpy.data.materials.new("Rewrite")
+if _rw.node_tree is None: _rw.use_nodes = True
+_rt = _rw.node_tree; _rt.nodes.clear()
+_p, _tr, _mx = (_rt.nodes.new(t) for t in ("ShaderNodeBsdfPrincipled", "ShaderNodeBsdfTransparent", "ShaderNodeMixShader"))
+_p.inputs["Metallic"].default_value = 0.7
+_rt.links.new(_tr.outputs[0], _mx.inputs[1]); _rt.links.new(_p.outputs[0], _mx.inputs[2])
+_rt.links.new(_mx.outputs[0], _rt.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
+_unk = set(); bake._rewrite(_rt, "metallic", {}, _unk)
+assert sorted(n.bl_idname for n in _rt.nodes) == ["ShaderNodeEmission", "ShaderNodeEmission", "ShaderNodeMixShader", "ShaderNodeOutputMaterial"]
+assert _unk == {"Transparent BSDF"} and bake.has_metallic([_rw]) is False   # rewritten: no BSDF left
+assert sorted(round(e.inputs["Color"].default_value[0], 3) for e in _rt.nodes if e.bl_idname == "ShaderNodeEmission") == [0.0, 0.7]
+bpy.data.materials.remove(_rw)
+# Object's Materials: half the look, half blue metal paint. Per texel (same UV, 1 sample):
+# colour (linear) and roughness are the same mix of the look's and the paint's
+paint = bpy.data.materials.new("Painted")
+if paint.node_tree is None: paint.use_nodes = True
+_pt = paint.node_tree; _pt.nodes.clear()
+_lg, _pb, _pm = (_pt.nodes.new(t) for t in ("ShaderNodeGroup", "ShaderNodeBsdfPrincipled", "ShaderNodeMixShader"))
+_lg.node_tree = core.object_group(cyl)
+_pb.inputs["Base Color"].default_value = (0, 0, 1, 1)
+_pb.inputs["Roughness"].default_value, _pb.inputs["Metallic"].default_value = 0.1, 1.0
+_pt.links.new(_lg.outputs["Shader"], _pm.inputs[1]); _pt.links.new(_pb.outputs[0], _pm.inputs[2])
+_pt.links.new(_pm.outputs[0], _pt.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
+cyl.material_slots[0].material = paint
+_nmat = len(bpy.data.materials)
+_res = bake.bake_pbr(cyl, "//textures", size=1024, samples=1, source="MATERIAL")
+assert cyl.material_slots[0].material is paint and _res["unsupported"] == []
+assert len(bpy.data.materials) == _nmat and len(bpy.data.node_groups) == _ngrp, "temporary copies left"
+assert set(_res["paths"]) == {"basecolor", "roughness", "metallic", "normal"}
+_m = _px("Cyl_metallic")[:, 0]; _in = _m > 0.25                 # texels the part covers
+assert abs(np.median(_m[_in]) - 0.5) < 0.01, np.median(_m[_in])
+def _lin(a): return np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+_bc2, _r2 = _px("Cyl_basecolor")[_in, :3], _px("Cyl_roughness")[_in, 0]
+_want = 0.5 * _lin(_bc[_in, :3]) + 0.5 * np.array([0.0, 0.0, 1.0])
+assert np.percentile(np.abs(_lin(_bc2) - _want), 99) < 0.02, np.percentile(np.abs(_lin(_bc2) - _want), 99)
+assert np.percentile(np.abs(_r2 - (0.5 * _r[_in, 0] + 0.05)), 99) < 0.01
+cyl.material_slots[0].material = _look
+bake.bake_pbr(cyl, "//textures", size=256, samples=1)             # other size: other island spacing
+cyl.data.uv_layers.active.data.foreach_get("uv", _uv2)
+assert not np.array_equal(_uv, _uv2) and len(cyl.data.uv_layers) == 1
+# the add-on bakes in a second Blender: maps and the PBR material come back, or nothing on cancel
+scn.render.threads_mode, scn.render.threads = "FIXED", 2
+job = bake.BakeJob([cyl], "//bg", 256, samples=1)
+assert job.running() and cyl.material_slots[0].material is _look
+_t0 = time.time()
+while job.running():
+    assert time.time() - _t0 < 300, job.tail
+    time.sleep(0.2)
+_res = job.finish()
+assert job.done == ["Cyl"] and not job.failed, (job.failed, job.tail)
+assert all(os.path.exists(p) for p in _res["Cyl"]["paths"].values()) and not os.path.exists(job.tmp)
+assert _px("Cyl_basecolor", "bg", 256).shape == (256 * 256, 4)
+job = bake.BakeJob([cyl], "//bg2", 256, samples=1)
+job.cancel()
+assert not job.running() and not os.path.exists(job.tmp) and not os.path.exists(bpy.path.abspath("//bg2/Cyl_normal.png"))
+# the operator's modal path (invoke, TIMER until done, Esc), with a stub window manager:
+# background Blender has no window for the timer
+class _WM:
+    def event_timer_add(self, *a, **k): return "timer"
+    def event_timer_remove(self, t): assert t == "timer"
+    def modal_handler_add(self, op): pass
+class _WS:
+    def status_text_set(self, text): self.text = text
+class _Ev:
+    def __init__(self, type, value="NOTHING"): self.type, self.value = type, value
+class _Op:
+    def __init__(self): self.reports = []
+    def report(self, kind, msg): self.reports.append((sorted(kind)[0], msg))
+for _k in ("_start", "_kw", "invoke", "modal", "cancel", "_status", "_end", "_report"):
+    setattr(_Op, _k, A.FDMSF_OT_bake_pbr.__dict__[_k])
+_ctx = type("C", (), dict(scene=scn, selected_objects=[cyl], mode="OBJECT", window=None,
+                          window_manager=_WM(), workspace=_WS()))()
+scn.fdm_sf.bake_size, scn.fdm_sf.bake_dir = "1024", "//modal"
+_op = _Op()
+assert _op.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"} and A.BAKE_JOB
+assert not A.FDMSF_OT_bake_pbr.poll(_ctx), "a second bake while one runs"
+assert _op.modal(_ctx, _Ev("MOUSEMOVE")) == {"PASS_THROUGH"}
+assert _op.modal(_ctx, _Ev("A", "PRESS")) == {"RUNNING_MODAL"}      # edits wait
+_t0 = time.time()
+while (_ret := _op.modal(_ctx, _Ev("TIMER"))) == {"RUNNING_MODAL"}:
+    assert time.time() - _t0 < 300
+    time.sleep(0.2)
+assert _ret == {"FINISHED"} and A.BAKE_JOB is None and _ctx.workspace.text is None, _op.reports
+assert os.path.exists(bpy.path.abspath("//modal/Cyl_basecolor.png")), _op.reports
+_op = _Op()
+assert _op.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"}
+_tmp = A.BAKE_JOB.tmp
+assert _op.modal(_ctx, _Ev("ESC", "PRESS")) == {"CANCELLED"} and A.BAKE_JOB is None
+assert ("WARNING", "Bake cancelled") in _op.reports and not os.path.exists(_tmp)
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()

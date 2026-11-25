@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><title>three.js</title>
+<style>html,body{margin:0;background:#2e2e2e}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body><script type="module">
+import * as THREE from "three";
+const BG = 118;  // Blender's background as displayed
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+const W = 1280, H = 960, q = new URLSearchParams(location.search), cam = +q.get("cam"), rot = +(q.get("rot") || 0), tag = q.get("tag") || "";
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(W, H); r.toneMapping = q.get("tm") === "neutral" ? THREE.NeutralToneMapping : THREE.AgXToneMapping; document.body.appendChild(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color().setRGB(BG / 255, BG / 255, BG / 255, THREE.SRGBColorSpace);
+const pm = new THREE.PMREMGenerator(r);
+const [hdr, gltf] = await Promise.all([new RGBELoader().loadAsync("studio.hdr"), new GLTFLoader().loadAsync(q.get("glb") || "benchy.glb")]);
+hdr.mapping = THREE.EquirectangularReflectionMapping;
+scene.environment = pm.fromEquirectangular(hdr).texture; scene.environmentRotation.y = rot * Math.PI / 2;
+scene.add(gltf.scene);
+const camera = gltf.cameras.find(c => c.name === (cam ? "Macro" : "Product")); camera.aspect = W / H; camera.updateProjectionMatrix();
+r.render(scene, camera);
+const blob = await new Promise(res => r.domElement.toBlob(res, "image/png"));
+await fetch(`/save?name=threejs_${camera.name.toLowerCase()}${tag}.png`, { method: "POST", body: blob });
+document.title = "done";
+</script></body></html>
