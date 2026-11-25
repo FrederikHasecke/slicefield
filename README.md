@@ -85,7 +85,13 @@ the copy icon gives the active object its own.
 | Filler | Particles, Particle Size, Fibre Streaks, Tone Variation, Glints |
 
 Diagnostic View: red = riser/wall, yellow = seam, green = perimeter on a tread, blue = atlas hit.
-Smooth shading is honoured through an **FDM Phong** Geometry Nodes modifier added on slicing.
+
+**FDM Phong modifier:** slicing adds a Geometry Nodes modifier named *FDM Phong*, pinned last
+in the stack. Leave it there: at render time the material reads the corner normals it stores
+to round off coarse smooth-shaded meshes, matching the rounded surface the slice was cut from.
+Without it, layer lines and outlines on those meshes come out faceted. It reads the final mesh,
+so modifiers above it (Bevel, Subdivision, Weighted Normal) still count. On flat-shaded meshes
+it has no effect. The **×** next to the slice info removes it with the material.
 
 ## How it works
 

@@ -265,8 +265,9 @@ class FDMSF_OT_slice(bpy.types.Operator):
     bl_idname = "fdm_sf.slice"
     bl_label = "Slice & Apply"
     bl_description = ("Slice the selected meshes in their current print orientation and give "
-                      "each a slice-field material. Moving/rotating afterwards is fine. "
-                      "Esc cancels")
+                      "each a slice-field material and an FDM Phong modifier (pinned last; "
+                      "the material needs it for smooth shading). Moving/rotating afterwards "
+                      "is fine. Esc cancels")
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
