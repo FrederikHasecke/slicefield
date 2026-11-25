@@ -46,11 +46,15 @@ g1, g2 = (core.settings_of(core.fdm_material(o)) for o in (o1, o2))
 assert g1 is g2, "selection should share one settings group"
 assert o1["fdm_sf"]["h"] == 0.16 and o1["fdm_sf"]["mm_per_unit"] == 1.0
 assert o2.modifiers[-1].name == "FDM Phong", "smooth mesh should get the Phong modifier last"
-_nt = core.fdm_material(o1).node_tree
+_nt = core.object_group(o1)                                   # the look lives in a node group
+_mt = core.fdm_material(o1).node_tree                         # ...that the material shows as is
+assert [it.name for it in _nt.interface.items_tree] == [k for k, _ in core.GROUP_OUTPUTS]
+assert sorted(n.bl_idname for n in _mt.nodes) == ["ShaderNodeGroup", "ShaderNodeOutputMaterial"]
+assert core.settings_of(core.fdm_material(o1)) is core.settings_of(_nt) is g1
 _bsdf = next(n for n in _nt.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
 assert _bsdf.inputs["Normal"].links[0].from_node.operation == "NORMALIZE", "reflection guard missing"
 assert any(n.bl_idname == "ShaderNodeNewGeometry" for n in _nt.nodes), "reflection guard needs Incoming"
-for _tree in (_nt, g1, core.phong_node_group()):           # a link into a hidden socket is ignored
+for _tree in (_nt, _mt, g1, core.phong_node_group()):           # a link into a hidden socket is ignored
     _bad = [(l.to_node.bl_idname, l.to_socket.identifier) for l in _tree.links if not l.to_socket.enabled]
     assert not _bad, (_tree.name, _bad)
 A._check_dirty(); assert not A.STALE, A.STALE                 # material swap is not a mesh change
@@ -76,6 +80,8 @@ class _Layout:
 class _Ctx: active_object = o1
 
 
+assert A.FDMSF_PT_material.poll(_Ctx)                         # settings in Material Properties too
+assert any(c.__name__ == "FDMSF_PT_material_filler" for c in A.classes)
 _panel = next(c for c in A.classes if c.__name__ == "FDMSF_PT_filler")
 _self = type("P", (), {"layout": _Layout()})()
 _panel.draw(_self, _Ctx)
@@ -90,6 +96,33 @@ nm, ni = len(bpy.data.materials), len(bpy.data.images)
 assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
 assert core.settings_of(core.fdm_material(o1)).name.endswith(o1.name)
 assert (len(bpy.data.materials), len(bpy.data.images)) == (nm, ni), (nm, ni, len(bpy.data.materials), len(bpy.data.images))
+# slicing again rebuilds the look group in place: edits to the SliceField material and a
+# user material wired to the group's outputs both keep their nodes and links
+grp, mat, ngr = core.object_group(o1), core.fdm_material(o1), len(bpy.data.node_groups)
+mat.node_tree.nodes.new("ShaderNodeBsdfDiffuse").name = "UserEdit"
+own = bpy.data.materials.new("Own")
+if own.node_tree is None: own.use_nodes = True
+own.node_tree.nodes.clear()
+_gn, _b = own.node_tree.nodes.new("ShaderNodeGroup"), own.node_tree.nodes.new("ShaderNodeBsdfPrincipled")
+_gn.node_tree = grp
+for _a, _z in (("Normal", "Normal"), ("Roughness", "Roughness"), ("Base Color", "Base Color")):
+    own.node_tree.links.new(_gn.outputs[_a], _b.inputs[_z])
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"}
+assert core.object_group(o1) is grp and core.fdm_material(o1) is mat and "UserEdit" in mat.node_tree.nodes
+assert len(own.node_tree.links) == 3 and all(l.is_valid for l in own.node_tree.links)
+assert len(bpy.data.node_groups) == ngr and len(bpy.data.images) == ni
+# a Shift+D copy shares the group until it is sliced; then it gets its own, the edits stay
+cp = o1.copy(); sc.collection.objects.link(cp)
+assert core.object_group(cp) is grp
+core.apply_to(cp, h=0.16, mm_per_unit=1.0)
+assert core.object_group(cp) not in (None, grp) and core.object_group(o1) is grp
+assert core.fdm_material(cp) is not mat and "UserEdit" in core.fdm_material(cp).node_tree.nodes
+_cpg = core.object_group(cp).name
+assert core.field_images(core.object_group(cp))["atlas"] is not core.field_images(grp)["atlas"]
+core.remove_from(cp); bpy.data.objects.remove(cp)
+assert _cpg not in bpy.data.node_groups and len(bpy.data.node_groups) == ngr
+bpy.data.materials.remove(own); mat.node_tree.nodes.remove(mat.node_tree.nodes["UserEdit"])
+assert len(bpy.data.materials) == nm, (nm, len(bpy.data.materials))
 # field textures: packed by default, external EXRs named after .blend + object
 imgs = core.field_images(core.fdm_material(o1))
 assert set(imgs) == {"atlas", "index", "seam"} and all(i.packed_file for i in imgs.values()), imgs
@@ -289,6 +322,19 @@ paint = bpy.data.materials.new("Paint")
 solo.material_slots[0].material = paint                       # object-linked, replaces FDM
 core.remove_from(solo)
 assert [(s.link, s.material) for s in solo.material_slots] == [("OBJECT", paint)]
+# the user's own material using the look group: slicing again keeps it, Remove keeps the group
+core.apply_to(solo, h=0.2, mm_per_unit=1.0)
+sg = core.object_group(solo)
+mine = bpy.data.materials.new("UsesGroup")
+if mine.node_tree is None: mine.use_nodes = True
+mine.node_tree.nodes.new("ShaderNodeGroup").node_tree = sg
+solo.material_slots[0].material = mine
+core.apply_to(solo, h=0.2, mm_per_unit=1.0)
+assert solo.material_slots[0].material is mine and core.object_group(solo) is sg
+assert core.object_settings(solo) is not None and len(core.field_images(sg)) == 3
+core.remove_from(solo)
+assert solo.material_slots[0].material is mine and sg.name in bpy.data.node_groups
+assert len(core.field_images(sg)) == 3 and "fdm_sf_group" not in solo
 scn = bpy.context.scene
 scn.fdm_sf.units = "SCENE"                                    # one-click fix for mm data at scale 1
 bpy.ops.object.select_all(action="DESELECT")

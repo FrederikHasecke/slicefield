@@ -618,9 +618,22 @@ def setting_socket(ng, key):
     return ng.nodes[key].outputs[0]
 
 
-def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
-                   seam_img=None):
-    """A, b: object-space -> print-mm affine frozen at slice time. seam_img: the
+# Outputs of an object's look group, for use in any material of that object.
+GROUP_OUTPUTS = (
+    ("Shader", "NodeSocketShader"),     # the complete look, Diagnostic View included
+    ("Base Color", "NodeSocketColor"),
+    ("Roughness", "NodeSocketFloat"),
+    ("Normal", "NodeSocketVector"),     # world space, for a BSDF's Normal input
+    ("Wall", "NodeSocketFloat"),        # 1 on risers
+    ("Perimeter", "NodeSocketFloat"),   # 1 on perimeter lines of a tread
+    ("Seam", "NodeSocketFloat"),        # 1 on the wall around a seam
+    ("Outline Map", "NodeSocketFloat"),  # 1 where the stored outline field is read
+)
+
+
+def build_group(ng, A, b, lay, atlas_img, index_img, settings, mm_per_unit, seam_img=None):
+    """Fill the shader node group ng (emptied first) with one object's look.
+    A, b: object-space -> print-mm affine frozen at slice time. seam_img: the
     build_seams texture (None: no seam).
 
     The printed surface normal is built analytically instead of with a Bump
@@ -628,12 +641,13 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
     face straight up/down, each tilted by its bead cross-section. Nothing is
     differentiated over the triangles, so smooth shading is respected and low
     poly facets do not show through."""
-    import bpy
-    mat = bpy.data.materials.new(name)
-    if mat.node_tree is None:  # Blender < 5.0: node materials are opt-in
-        mat.use_nodes = True
-    nt = mat.node_tree
+    nt = ng
     nt.nodes.clear()
+    # Keep existing sockets: removing one drops the links to it in every material.
+    have = {it.name for it in nt.interface.items_tree if it.item_type == "SOCKET"}
+    for key, kind in GROUP_OUTPUTS:
+        if key not in have:
+            nt.interface.new_socket(key, in_out="OUTPUT", socket_type=kind)
     g = G(nt)
     tc = g.node("ShaderNodeTexCoord", 0)
     gs = g.node("ShaderNodeGroup", 0, node_tree=settings, label="Settings (shared)")
@@ -804,10 +818,11 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
     bsdf = g.node("ShaderNodeBsdfPrincipled", D + 1)
     nt.links.new(n_f.sock, bsdf.inputs["Normal"])
     valley = g.sel(is_riser, g.abs(wv), g.abs(wu))
-    g.feed(bsdf.inputs["Base Color"], g.vm("SCALE", P["color"], tone))
-    g.feed(bsdf.inputs["Roughness"],
-           (P["roughness"] + 0.12 * g.pow(valley, 4.0) + P["streak"] * (0.4 * sn))
-           * (1.0 - 0.85 * glint_m))
+    base = g.vm("SCALE", P["color"], tone)
+    rough = ((P["roughness"] + 0.12 * g.pow(valley, 4.0) + P["streak"] * (0.4 * sn))
+             * (1.0 - 0.85 * glint_m))
+    g.feed(bsdf.inputs["Base Color"], base)
+    g.feed(bsdf.inputs["Roughness"], rough)
     g.feed(bsdf.inputs["Subsurface Weight"], P["subsurface"])
     g.feed(bsdf.inputs["Transmission Weight"], P["transmission"])
     bsdf.inputs["Subsurface Scale"].default_value = SUBSURFACE_MM / mm_per_unit
@@ -820,8 +835,31 @@ def build_material(name, A, b, lay, atlas_img, index_img, settings, mm_per_unit,
     g.feed(mix.inputs["Fac"], P["diagnostic"])
     nt.links.new(bsdf.outputs[0], mix.inputs[1])
     nt.links.new(em.outputs[0], mix.inputs[2])
-    out = g.node("ShaderNodeOutputMaterial", D + 3)
-    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    out = g.node("NodeGroupOutput", D + 3)
+    out.hide = False
+    nt.links.new(mix.outputs[0], out.inputs["Shader"])
+    for key, v in (("Base Color", base), ("Roughness", rough), ("Normal", n_f), ("Wall", is_riser),
+                   ("Perimeter", g.sel(is_riser, perim, 0.0)), ("Outline Map", hit),
+                   ("Seam", g.sel(is_riser, 0.0, near_seam) if seam_img is not None else 0.0)):
+        g.feed(out.inputs[key], v)
+    return ng
+
+
+def build_material(name, group):
+    """A material that shows an object's look group as it is. The rest of its node
+    tree is the user's: slicing again rebuilds only the group."""
+    import bpy
+    mat = bpy.data.materials.new(name)
+    if mat.node_tree is None:  # Blender < 5.0: node materials are opt-in
+        mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    gn = nt.nodes.new("ShaderNodeGroup")
+    gn.node_tree = group
+    gn.width = 200
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    out.location = (300, 0)
+    nt.links.new(gn.outputs["Shader"], out.inputs["Surface"])
     return mat
 
 
@@ -928,10 +966,33 @@ def field_paths(obj, out_dir):
     return {k: os.path.join(out_dir, f"{tag}_{k}.exr") for k in FIELD_KINDS}
 
 
+def group_nodes(nt, flag):
+    """Group nodes in nt whose node group carries the custom property flag."""
+    return [n for n in nt.nodes if n.bl_idname == "ShaderNodeGroup" and n.node_tree
+            and n.node_tree.get(flag)] if nt else []
+
+
+def node_trees(owner):
+    """A material's node tree (or a node group itself) and the look groups it uses.
+    Files sliced before the look group had everything in the material."""
+    nt = getattr(owner, "node_tree", owner) if owner else None
+    return [nt] + [n.node_tree for n in group_nodes(nt, "fdm_sf")] if nt else []
+
+
+def object_group(obj):
+    """The object's look group: what its SliceField material shows, and what any
+    other material can use. None for files sliced before it existed."""
+    ng = obj.get("fdm_sf_group")
+    if ng is None:
+        found = group_nodes(getattr(fdm_material(obj), "node_tree", None), "fdm_sf")
+        ng = found[0].node_tree if found else None
+    return ng
+
+
 def field_images(mat):
-    """{kind: image} used by an FDM material (also recognises 0.2.0 files)."""
+    """{kind: image} used by an FDM material or look group (also recognises 0.2.0 files)."""
     found = {}
-    for n in mat.node_tree.nodes if mat and mat.node_tree else ():
+    for n in (n for nt in node_trees(mat) for n in nt.nodes):
         img = n.image if n.bl_idname == "ShaderNodeTexImage" else None
         if img is None:
             continue
@@ -953,9 +1014,9 @@ def full_precision_index(img, kind):
 def fix_loaded_fields():
     """Files sliced before the index was forced to full precision."""
     import bpy
-    for mat in bpy.data.materials:
-        if mat.get("fdm_sf"):
-            for kind, img in field_images(mat).items():
+    for owner in [*bpy.data.materials, *bpy.data.node_groups]:
+        if owner.get("fdm_sf"):
+            for kind, img in field_images(owner).items():
                 full_precision_index(img, kind)
 
 
@@ -1154,12 +1215,14 @@ def assign_material(obj, mat):
         slot.material = mat
 
 
-def drop_unused(mat, imgs):
-    """Remove an FDM material and its field images once nothing uses them."""
+def drop_unused(mat, imgs, group=None):
+    """Remove an FDM material, look group and field images once nothing uses them."""
     import bpy
     if mat and mat.users == 0:
         bpy.data.materials.remove(mat)
-    for img in imgs.values():
+    if group and group.users == 0:
+        bpy.data.node_groups.remove(group)
+    for img in imgs:
         if img.users == 0:
             bpy.data.images.remove(img)
 
@@ -1169,8 +1232,8 @@ def remove_from(obj):
     and the FDM Phong modifier goes. The FDM material and images go once no other
     object uses them."""
     import bpy
-    mat = fdm_material(obj)
-    imgs = field_images(mat)
+    mat, group = fdm_material(obj), object_group(obj)
+    imgs = {*field_images(mat).values(), *field_images(group).values()}
     me = obj.data
     migrate_legacy(me, keep=obj)
     links = obj.get("fdm_sf_links", "")
@@ -1194,17 +1257,20 @@ def remove_from(obj):
     mod = phong_modifier(obj)
     if mod:
         obj.modifiers.remove(mod)
-    for key in ("fdm_sf", "fdm_sf_links", "fdm_sf_mats"):
+    for key in ("fdm_sf", "fdm_sf_links", "fdm_sf_mats", "fdm_sf_group"):
         if key in obj:
             del obj[key]
-    drop_unused(mat, imgs)
+    drop_unused(mat, imgs, group)  # a user material that uses the group keeps it
 
 
 def settings_of(mat):
-    gn = next((n for n in mat.node_tree.nodes
-               if n.bl_idname == "ShaderNodeGroup" and n.node_tree
-               and n.node_tree.get("fdm_sf_settings")), None) if mat else None
-    return gn.node_tree if gn else None
+    """The settings group used by an FDM material or look group."""
+    found = [n for nt in node_trees(mat) for n in group_nodes(nt, "fdm_sf_settings")]
+    return found[0].node_tree if found else None
+
+
+def object_settings(obj):
+    return settings_of(object_group(obj)) or settings_of(fdm_material(obj))
 
 
 # apply_steps is a generator so the add-on can slice without freezing Blender: the bpy
@@ -1243,25 +1309,41 @@ def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
     write_exr(paths["index"], index, half=False)
     write_exr(paths["seam"], seams, half=True)
     imgs = {k: load_field_image(paths[k], k, pack) for k in FIELD_KINDS}
-    old = fdm_material(obj)
-    old_imgs = field_images(old)
-    settings = settings or settings_of(old) or settings_group()
+    old, prev = fdm_material(obj), object_group(obj)
+    old_imgs = {*field_images(old).values(), *field_images(prev).values()}
+    settings = settings or object_settings(obj) or settings_group()
     settings_group(settings.name)  # add any settings missing from older files
     name = f"FDM_SliceField_{obj.name}"
-    mat = build_material(name, A, b, lay, imgs["atlas"], imgs["index"], settings, mm_per_unit,
-                         imgs["seam"])
-    assign_material(obj, mat)
-    # Drop the previous material and images unless another object still uses them
-    # (a Shift+D copy shares its original's material until it is sliced itself).
+    # The look group is rebuilt in place, so the SliceField material and any other material
+    # using it keep their nodes. A Shift+D copy shares its original's group until it is
+    # sliced itself; then it gets its own.
+    shared = prev is not None and any(o != obj and object_group(o) == prev
+                                      for o in bpy.data.objects)
+    ng = bpy.data.node_groups.new(name, "ShaderNodeTree") if prev is None or shared else prev
+    ng["fdm_sf"] = True
+    build_group(ng, A, b, lay, imgs["atlas"], imgs["index"], settings, mm_per_unit, imgs["seam"])
+    obj["fdm_sf_group"] = ng
+    mat = old if old and ng is prev and prev in node_trees(old) else None
+    if mat is None and not (ng is prev and old is None):  # None: the user's materials stay
+        if old and prev in node_trees(old):  # the copy keeps the shared material's edits
+            mat = old.copy()
+            for n in group_nodes(mat.node_tree, "fdm_sf"):
+                n.node_tree = ng
+        else:
+            mat = build_material(name, ng)
+        assign_material(obj, mat)
+    # Drop the previous material and images unless another object still uses them.
     drop_unused(old, old_imgs)
-    mat.name = name
+    ng.name = name
+    if mat:
+        mat.name = name
+        mat["fdm_sf"] = True
     for k, img in imgs.items():
         img.name = os.path.basename(paths[k])
     info = dict(h=h, texel=texel, mm_per_unit=mm_per_unit, blocks=lay["blocks"], hash=ghash,
                 packed=pack, seam=seam,
                 seconds=round(time.time() - t0, 2), tris=len(tri),
                 mem_mb=field_memory_mb(atlas, index, seams))
-    mat["fdm_sf"] = True
     obj["fdm_sf"] = info
     print(f"SLICEFIELD {obj.name}: {info}")
     return info

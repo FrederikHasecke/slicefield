@@ -125,6 +125,16 @@ the copy icon gives the active object its own.
 
 Diagnostic View: red = riser/wall, yellow = seam, green = perimeter on a tread, blue = atlas hit.
 
+The same settings are under *Properties → Material → SliceField*.
+
+**In your own materials:** the look is a node group per object, *FDM_SliceField_<object>*
+(Shader Editor: *Add → Group*). Its outputs are the full **Shader**, **Base Color**,
+**Roughness**, **Normal** (world space, for any BSDF's Normal input) and the masks **Wall**,
+**Perimeter**, **Seam** and **Outline Map**. Mix the Shader with paint or wear, or run decals
+through the Normal so they follow the layer lines. You can edit the SliceField material itself
+or put your own material in the object's slot: slicing again rebuilds only the group and keeps
+both. The fields are in the object's own coordinates, so use the group only on that object.
+
 **FDM Phong modifier:** slicing adds a Geometry Nodes modifier named *FDM Phong*, pinned last
 in the stack. Leave it there: at render time the material reads the corner normals it stores
 to round off coarse smooth-shaded meshes, matching the rounded surface the slice was cut from.

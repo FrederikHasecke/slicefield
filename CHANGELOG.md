@@ -7,6 +7,12 @@ section below as the GitHub release notes.
 ## [Unreleased]
 
 ### Added
+- The look is now a node group per object (*FDM_SliceField_<object>*) with Shader, Base Color,
+  Roughness, Normal and mask (Wall, Perimeter, Seam, Outline Map) outputs, for use in your own
+  materials. The SliceField material only shows the group, so it can be edited; slicing again
+  rebuilds the group in place and keeps both that material and user materials wired to it.
+  Older files render as before; slice again to get the group.
+- The settings panels are also in *Properties → Material → SliceField*.
 - Seam: *None* option for renders that should not show the zits. Walls stay smooth; the seam
   texture is still written (all empty), so the field layout is unchanged.
 - `tools/benchy_demo.py` and `tools/benchy_video.py`: a 3DBenchy tutorial scene (STL import,
