@@ -78,6 +78,9 @@ def gpu():
                 d.use = True
             sc.cycles.device = "GPU"
             return backend
+    if "--cpu" not in argv:
+        sys.exit("No GPU backend found. These renders are GPU work; pass --cpu only for a small "
+                 "low-resolution check (--res 640 --samples 16).")
     return "CPU"
 
 

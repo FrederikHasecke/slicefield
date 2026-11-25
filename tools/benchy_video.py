@@ -1,6 +1,6 @@
 """Turns the frames from tools/benchy_demo.py into the tutorial video (needs Pillow and ffmpeg):
 
-    python3 tools/benchy_video.py [--dir out/benchy_video] [--fps 24]
+    python3 tools/benchy_video.py [--dir out/benchy_video] [--fps 24] [--preview-only] [--preview-quality 85]
 
 Writes DIR/benchy_tutorial.mp4, DIR/benchy_preview.webp (short loop for the README) and
 DIR/benchy_filaments.jpg (one still per filament). The Blender panels are redrawn from the
@@ -20,6 +20,7 @@ argv = sys.argv[1:]
 arg = lambda k, d: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
 DIR = os.path.abspath(arg("--dir", os.path.join(ROOT, "out", "benchy_video")))
 FPS = int(arg("--fps", 24))
+PREVIEW_Q = arg("--preview-quality", "85")
 W, H = 1920, 1080
 
 try:
@@ -304,7 +305,8 @@ def paste_card(im, card, a):
 
 
 def load(shot, i):
-    return Image.open(os.path.join(DIR, "frames", shot, f"{i:04d}.png")).convert("RGBA")
+    im = Image.open(os.path.join(DIR, "frames", shot, f"{i:04d}.png")).convert("RGBA")
+    return im if im.size == (W, H) else im.resize((W, H), Image.LANCZOS)  # e.g. a --res 1280 run
 
 
 def nframes(shot):
@@ -419,13 +421,18 @@ def encode(out, count):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", os.path.join(out, "%05d.png"),
                     "-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p",
                     "-movflags", "+faststart", mp4], check=True)
-    # README loop: the filament section, scaled down
-    start = (FPS * 3 + clay_n() + FPS * 4 + FPS * 2 + reveal_n() + FPS) / FPS
-    dur = 12.0
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.2f}", "-t", f"{dur}", "-i", mp4,
-                    "-vf", "fps=12,scale=800:-1:flags=lanczos", "-loop", "0", "-quality", "70",
-                    os.path.join(DIR, "benchy_preview.webp")], check=True)
+    preview(out)
     return mp4
+
+
+def preview(out):
+    """README loop from the composed frames (not the mp4, to avoid a second lossy pass): the
+    filament section, 6 s at 1280 px."""
+    start = FPS * 3 + clay_n() + FPS * 4 + FPS * 2 + reveal_n() + FPS
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-start_number", str(start),
+                    "-i", os.path.join(out, "%05d.png"), "-frames:v", str(FPS * 6),
+                    "-vf", "fps=12,scale=1280:-1:flags=lanczos", "-loop", "0", "-quality", PREVIEW_Q,
+                    "-compression_level", "6", "-preset", "picture", os.path.join(DIR, "benchy_preview.webp")], check=True)
 
 
 def clay_n():
@@ -450,6 +457,9 @@ def sheet():
 
 
 if __name__ == "__main__":
+    if "--preview-only" in argv:  # re-encode the README loop from existing composed frames
+        preview(os.path.join(DIR, "composed"))
+        sys.exit()
     out, count = build()
     print("frames", count)
     print(encode(out, count))
