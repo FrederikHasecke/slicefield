@@ -5,9 +5,10 @@
   Blender-free pytest suite for `core.py`. Blender
   4.2 minimum (cp311 up to 4.5, cp313 for 5.x); shapely is bundled, NumPy comes
   with Blender. No other runtime dependencies.
-- `docs/DESIGN.md` holds the model and the approaches it replaced: read it
-  before changing the shader or the fields. README "Known gaps" is the
-  priority list.
+- `docs/DESIGN.md` holds the model: read it before changing the shader or the
+  fields. Known limitations and planned work are GitHub issues, not README
+  sections. `CONTRIBUTING.md` is the contributor guide (setup, checks, Diagnostic
+  View, FDM Phong modifier); the README is for users.
 - Generated files go in ignored `out/` (the `tools/render_tests.py` default).
 - Saved .blend files carry the `fdm_sf` properties, the shared settings node
   group and packed field textures. A change to what they store must not break
@@ -87,8 +88,9 @@
 
 - Keep the diff to the task; no drive-by refactors or speculative settings.
 - Comments only for non-obvious reasons.
-- Docs describe current behaviour in `README.md` and `docs/DESIGN.md`; new
-  pages only on request. Fixing a known gap updates that list.
+- Docs describe current behaviour in `README.md`, `CONTRIBUTING.md` and
+  `docs/DESIGN.md`; new pages only on request. Fixing a known limitation closes
+  its issue.
 - User-visible changes get an entry under `## [Unreleased]` in `CHANGELOG.md`.
 - Numbers in docs, commits and PRs come from a command run for the change or
   a cited file.
