@@ -4,11 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      release_as:
-        description: "Optional semver override for the release PR"
-        required: false
-        default: ""
 
 permissions:
   contents: write
@@ -31,7 +26,6 @@ jobs:
           target-branch: main
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-          release-as: ${{ github.event.inputs.release_as || '' }}
 
       # A tag pushed with the workflow token does not trigger CI, so start the
       # build (zips attached to the release) on the new tag explicitly.
@@ -40,3 +34,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "${{ steps.release.outputs.tag_name }}"
+
+      # The release PR is opened with the workflow token, which does not trigger the
+      # pull_request run: start CI on its branch so the checks show on the PR.
+      - name: Run CI on the release PR
+        if: ${{ steps.release.outputs.prs_created == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
