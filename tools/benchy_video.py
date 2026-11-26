@@ -37,7 +37,7 @@ FILAMENTS = [("PLA", "PLA", (0.50, 0.015, 0.012)), ("Silk PLA", "SILK_PLA", (0.7
              ("Translucent PETG", "TRANSLUCENT_PETG", (0.10, 0.42, 0.85)),
              ("Carbon Fibre", "CARBON_FIBRE", None), ("Wood Fill", "WOOD_FILL", None)]
 LIGHTS = ["Studio softboxes", "Golden hour", "Overcast", "Hard sun"]
-HOLD, BLEND, LIGHT_N = 52, 8, 48
+HOLD, BLEND, LIGHT_N, LIGHT_BLEND = 52, 8, 48, 16
 timing = {}
 for name in ("timing_all.json", "timing_reveal.json"):
     p = os.path.join(DIR, name)
@@ -238,7 +238,8 @@ def preset_card(i):
 
 
 def render_card(i):
-    name = LIGHTS[min(i // LIGHT_N, len(LIGHTS) - 1)]
+    k, j = divmod(i, LIGHT_N)  # the render cross-fades to the next HDRI over the last LIGHT_BLEND frames
+    name = LIGHTS[(k + (j >= LIGHT_N - LIGHT_BLEND // 2)) % len(LIGHTS)]
     c = Card("Render + World Properties", 470, 16)
     c.header("Render")
     c.prop("Render Engine", "Cycles", "dropdown", hot=True)
@@ -358,12 +359,10 @@ def build():
         caption(im, 1, "Import the STL", "File > Import > STL (.stl), scale 1")
         paste_card(im, menu_card(i / clay), fade(i, clay))
         emit(im)
-    # 2 Units: slow push-in on the last clay frame
+    # 2 Units: hold the last clay frame (= the first reveal frame, so the cut to step 3 is seamless)
     base, total = load("clay", clay - 1), FPS * 4
     for i in range(total):
-        z = 1 + 0.05 * i / total
-        im = base.resize((int(W * z), int(H * z)), Image.LANCZOS)
-        im = im.crop(((im.size[0] - W) // 2, (im.size[1] - H) // 2, (im.size[0] + W) // 2, (im.size[1] + H) // 2))
+        im = base.copy()
         caption(im, 2, "Set the scene to millimetres", "Scene Properties > Units: Unit Scale 0.001, Length Millimeters")
         paste_card(im, units_card(i / total), fade(i, total))
         emit(im)

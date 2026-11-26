@@ -46,16 +46,19 @@ FILAMENTS = [
     ("Wood Fill", "WOOD_FILL", None),
 ]
 # name, hdri, rotation, strength, backdrop (linear). Rotation is degrees, or ("key", d): put the
-# brightest spot of the HDRI d degrees round from the first camera position.
+# brightest spot of the HDRI d degrees round from the camera in the middle of its lighting segment.
 LIGHTS = [
     ("Studio softboxes", "studio.exr", 150, 1.0, (0.022, 0.025, 0.03)),
-    ("Golden hour", "sunrise.exr", ("key", 140), 1.6, (0.04, 0.026, 0.02)),
-    ("Overcast", "city.exr", ("key", -60), 1.0, (0.03, 0.033, 0.038)),
-    ("Hard sun", "courtyard.exr", ("key", -60), 1.0, (0.035, 0.03, 0.026)),
+    ("Golden hour", "sunrise.exr", ("key", 103), 1.6, (0.04, 0.026, 0.02)),
+    ("Overcast", "city.exr", ("key", -107), 1.0, (0.03, 0.033, 0.038)),
+    ("Hard sun", "courtyard.exr", ("key", -117), 1.0, (0.035, 0.03, 0.026)),
 ]
 TARGET = Vector((0, 0, 22))
-CAM_AZ_DEG = -52.0  # world azimuth of the first product view (camera az 38)
 DIST = 225.0  # camera distance in mm for the product views
+REVEAL_AZ = (70.0, 100.0)  # the clay shot ends at 70
+MACRO_AZ, MACRO_EL = 38.0, math.degrees(math.atan(0.3))  # first macro frame
+LIGHT_SLOW = 0.25  # orbit speed in the lighting shot, relative to the presets shot
+LIGHT_BLEND = 16  # frames of HDRI cross-fade
 LERP_KEYS = ("color", "roughness", "subsurface", "transmission", "grain", "grain_size", "streak",
              "mottle", "glint")
 
@@ -201,18 +204,21 @@ def build_world():
     nt = w.node_tree
     nt.nodes.clear()
     tc = node(nt, "ShaderNodeTexCoord")
-    mp = node(nt, "ShaderNodeMapping", name="Rotate")
-    env = node(nt, "ShaderNodeTexEnvironment", name="Env")
-    bg_env = node(nt, "ShaderNodeBackground", name="EnvBackground")
+    env_mix = node(nt, "ShaderNodeMixShader", name="EnvMix")  # cross-fade between two HDRIs
+    for i, sfx in enumerate(("", "2")):
+        mp = node(nt, "ShaderNodeMapping", name="Rotate" + sfx)
+        env = node(nt, "ShaderNodeTexEnvironment", name="Env" + sfx)
+        bg_env = node(nt, "ShaderNodeBackground", name="EnvBackground" + sfx)
+        nt.links.new(tc.outputs["Generated"], mp.inputs["Vector"])
+        nt.links.new(mp.outputs["Vector"], env.inputs["Vector"])
+        nt.links.new(env.outputs["Color"], bg_env.inputs["Color"])
+        nt.links.new(bg_env.outputs["Background"], env_mix.inputs[1 + i])
     bg_cam = node(nt, "ShaderNodeBackground", name="CamBackground")
     lp = node(nt, "ShaderNodeLightPath")
     mix = node(nt, "ShaderNodeMixShader")
     out = node(nt, "ShaderNodeOutputWorld")
-    nt.links.new(tc.outputs["Generated"], mp.inputs["Vector"])
-    nt.links.new(mp.outputs["Vector"], env.inputs["Vector"])
-    nt.links.new(env.outputs["Color"], bg_env.inputs["Color"])
     nt.links.new(lp.outputs["Is Camera Ray"], mix.inputs["Fac"])
-    nt.links.new(bg_env.outputs["Background"], mix.inputs[1])
+    nt.links.new(env_mix.outputs["Shader"], mix.inputs[1])
     nt.links.new(bg_cam.outputs["Background"], mix.inputs[2])
     nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
     return nt
@@ -222,6 +228,7 @@ WORLD = None
 FLOOR = None
 OBJ = None
 images = {}
+light_rot = {}
 
 
 def key_rotation(img, world_az):
@@ -234,18 +241,24 @@ def key_rotation(img, world_az):
     return (180.0 - alpha) - world_az
 
 
-def set_light(name, rot_offset=0.0):
-    _, fn, rot, strength, back = next(l for l in LIGHTS if l[0] == name)
-    if fn not in images:
-        images[fn] = bpy.data.images.load(os.path.join(HDRI_DIR, fn))
-    WORLD.nodes["Env"].image = images[fn]
-    if isinstance(rot, tuple):
-        rot = key_rotation(images[fn], CAM_AZ_DEG + rot[1])
-    WORLD.nodes["Rotate"].inputs["Rotation"].default_value[2] = math.radians(rot + rot_offset)
-    WORLD.nodes["EnvBackground"].inputs["Strength"].default_value = strength
-    cam = WORLD.nodes["CamBackground"]
-    cam.inputs["Color"].default_value = (*back, 1)
-    FLOOR.data.materials[0].node_tree.nodes["BackdropEmission"].inputs["Color"].default_value = (*back, 1)
+def set_light(k, k2=None, t=0.0):
+    """LIGHTS[k], cross-faded towards LIGHTS[k2] by t."""
+    k2 = k if k2 is None else k2
+    for sfx, idx in (("", k), ("2", k2)):
+        _, fn, rot, strength, _ = LIGHTS[idx]
+        if fn not in images:
+            images[fn] = bpy.data.images.load(os.path.join(HDRI_DIR, fn))
+        if idx not in light_rot:
+            # camera azimuth a is world azimuth a - 90
+            light_rot[idx] = rot if not isinstance(rot, tuple) else key_rotation(
+                images[fn], ORBIT[PRESET_N + LIGHT_N * idx + LIGHT_N // 2][0] - 90 + rot[1])
+        WORLD.nodes["Env" + sfx].image = images[fn]
+        WORLD.nodes["Rotate" + sfx].inputs["Rotation"].default_value[2] = math.radians(light_rot[idx])
+        WORLD.nodes["EnvBackground" + sfx].inputs["Strength"].default_value = strength
+    WORLD.nodes["EnvMix"].inputs["Fac"].default_value = t
+    back = (*(a + (b - a) * t for a, b in zip(LIGHTS[k][4], LIGHTS[k2][4])), 1)
+    WORLD.nodes["CamBackground"].inputs["Color"].default_value = back
+    FLOOR.data.materials[0].node_tree.nodes["BackdropEmission"].inputs["Color"].default_value = back
 
 
 def set_camera(az, el, dist, target=TARGET, lens=70.0):
@@ -282,6 +295,26 @@ def lerp_values(a, b, t):
 
 def ease(t):
     return t * t * (3 - 2 * t)
+
+
+PRESET_N = len(FILAMENTS) * (HOLD + BLEND)
+
+
+def orbit():
+    """Camera (azimuth, elevation) for every frame of the presets shot and then the lighting shot:
+    one move from the last reveal frame to the first macro frame, so neither cut jumps. It starts
+    and ends at rest and slows down for the lighting shot so the light changes read."""
+    p, ramp = PRESET_N, 24
+    n = p + LIGHT_N * len(LIGHTS)
+    steps = [ease(min(1, (f + 1) / ramp)) * ease(min(1, (n - 1 - f) / ramp))
+             * (1 + (LIGHT_SLOW - 1) * ease(min(1, max(0, f - p + 1) / ramp))) for f in range(n - 1)]
+    cum = np.concatenate([[0.0], np.cumsum(steps)])
+    az = REVEAL_AZ[1] + (MACRO_AZ + 360 - REVEAL_AZ[1]) * cum / cum[-1]
+    el = [17.0 if f < p else 17.0 + (MACRO_EL - 17.0) * ease((f - p) / (n - 1 - p)) for f in range(n)]
+    return list(zip(az.tolist(), el))
+
+
+ORBIT = orbit()
 
 
 def reveal_material(obj):
@@ -337,27 +370,27 @@ def render(shot, i, n, timing):
 
 
 def shoot_clay(timing):
-    set_light(LIGHTS[0][0])
+    set_light(0)
     for i in range(CLAY_N):
         set_camera(25 + 45 * ease(i / (CLAY_N - 1)), 17, DIST)
         render("clay", i, CLAY_N, timing)
 
 
 def shoot_reveal(timing, cut):
-    set_light(LIGHTS[0][0])
+    set_light(0)
     apply_values(settings_values("PLA", FILAMENTS[0][2]))
     for i in range(REVEAL_N):
         t = i / (REVEAL_N - 1)
         cut.outputs[0].default_value = -1.0 + 50.0 * ease(min(1.0, t * 1.1))
-        set_camera(70 + 30 * ease(t), 17, DIST)
+        set_camera(REVEAL_AZ[0] + (REVEAL_AZ[1] - REVEAL_AZ[0]) * ease(t), 17, DIST)
         render("reveal", i, REVEAL_N, timing)
 
 
 def shoot_presets(timing):
-    set_light(LIGHTS[0][0])
+    set_light(0)
     vals = [settings_values(p, c) for _, p, c in FILAMENTS]
     seg = HOLD + BLEND
-    total = seg * len(FILAMENTS)
+    total = PRESET_N
     for i in range(total):
         k, j = divmod(i, seg)
         a = vals[k]
@@ -366,17 +399,17 @@ def shoot_presets(timing):
         else:
             cur = a
         apply_values(cur)
-        set_camera(30 + 330 * i / total, 17, DIST)
+        set_camera(*ORBIT[i], DIST)
         render("presets", i, total, timing)
 
 
 def shoot_macro(timing):
-    set_light(LIGHTS[0][0])
+    set_light(0)
     apply_values(settings_values("PLA", FILAMENTS[0][2]))
     cam = sc.camera
     cam.data.dof.use_dof = True
     cam.data.dof.aperture_fstop = 16.0
-    az = math.radians(38)
+    az = math.radians(MACRO_AZ)
     start = TARGET + Vector((math.sin(az), -math.cos(az), 0.3)).normalized() * DIST
     end = Vector((-1, -26, 11))  # to the starboard hull
     focus = Vector((-1, -15.5, 10))
@@ -392,12 +425,18 @@ def shoot_macro(timing):
 
 
 def shoot_lighting(timing):
-    apply_values(settings_values("PLA", FILAMENTS[0][2]))
+    """Picks up from the last presets frame (Wood Fill) and blends back to PLA, then cross-fades
+    from each HDRI to the next in the last LIGHT_BLEND frames of its segment, ending on the studio light
+    of the macro shot."""
+    wood, pla = settings_values(*FILAMENTS[-1][1:]), settings_values(*FILAMENTS[0][1:])
+    apply_values(pla)
     total = LIGHT_N * len(LIGHTS)
     for i in range(total):
         k, j = divmod(i, LIGHT_N)
-        set_light(LIGHTS[k][0])
-        set_camera(60 + 40 * i / total, 17, DIST)
+        t = ease((j - (LIGHT_N - LIGHT_BLEND) + 1) / LIGHT_BLEND) if j >= LIGHT_N - LIGHT_BLEND else 0.0
+        set_light(k, (k + 1) % len(LIGHTS), t)
+        apply_values(lerp_values(wood, pla, ease(min(1.0, (i + 1) / BLEND))))
+        set_camera(*ORBIT[PRESET_N + i], DIST)
         render("lighting", i, total, timing)
 
 
