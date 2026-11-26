@@ -240,7 +240,8 @@ def preset_card(i):
 
 def render_card(i):
     k, j = divmod(i, LIGHT_N)  # the render cross-fades to the next HDRI over the last LIGHT_BLEND frames
-    name = LIGHTS[(k + (j >= LIGHT_N - LIGHT_BLEND // 2)) % len(LIGHTS)]
+    # the last one fades back to the studio light of the macro shot: keep its name up to the cut
+    name = LIGHTS[min(k + (j >= LIGHT_N - LIGHT_BLEND // 2), len(LIGHTS) - 1)]
     c = Card("Render + World Properties", 470, 16)
     c.header("Render")
     c.prop("Render Engine", "Cycles", "dropdown", hot=True)
