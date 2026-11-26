@@ -91,3 +91,14 @@ tools/check.sh run blender -b --factory-startup --python tools/benchy_demo.py --
     --stl 3DBenchy.stl --hdri-dir path/to/hdris --shot all --res 1920 --samples 128 --denoise
 python3 tools/benchy_video.py
 ```
+
+## Rendering the filament gallery
+
+`docs/images/filaments.jpg` comes from `tools/readme_filaments.py`: one sliced Suzanne per
+preset at 1000 px and 384 samples on the GPU, then a Pillow step that lays out the sheet.
+`--only SILK_PLA,TPU` re-renders just those tiles into the same folder.
+
+```bash
+tools/check.sh run blender -b --factory-startup --python tools/readme_filaments.py
+python3 tools/readme_filaments.py out/filaments docs/images/filaments.jpg
+```
