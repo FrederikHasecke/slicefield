@@ -35,7 +35,7 @@ OUT = os.path.abspath(arg("--out", os.path.join(os.path.dirname(os.path.dirname(
                                                  "out", "benchy_video")))
 
 # Shot lengths in frames (24 fps).
-CLAY_N, REVEAL_N, HOLD, BLEND, MACRO_N, LIGHT_N = 72, 60, 52, 8, 96, 48
+CLAY_N, REVEAL_N, HOLD, BLEND, MACRO_N, LIGHT_N = 72, 60, 52, 8, 96, 64
 # name, filament preset, colour override (linear RGB)
 FILAMENTS = [
     ("PLA", "PLA", (0.50, 0.015, 0.012)),
@@ -53,6 +53,7 @@ LIGHTS = [
     ("Overcast", "city.exr", ("key", -107), 1.0, (0.03, 0.033, 0.038)),
     ("Hard sun", "courtyard.exr", ("key", -117), 1.0, (0.035, 0.03, 0.026)),
 ]
+LIGHT_SHOW = (1, 2, 3)  # the lighting shot's segments; the studio light belongs to presets and macro
 TARGET = Vector((0, 0, 22))
 DIST = 225.0  # camera distance in mm for the product views
 REVEAL_AZ = (70.0, 100.0)  # the clay shot ends at 70
@@ -252,7 +253,7 @@ def set_light(k, k2=None, t=0.0):
         if idx not in light_rot:
             # camera azimuth a is world azimuth a - 90
             light_rot[idx] = rot if not isinstance(rot, tuple) else key_rotation(
-                images[fn], ORBIT[PRESET_N + LIGHT_N * idx + LIGHT_N // 2][0] - 90 + rot[1])
+                images[fn], ORBIT[PRESET_N + LIGHT_N * LIGHT_SHOW.index(idx) + LIGHT_N // 2][0] - 90 + rot[1])
         WORLD.nodes["Env" + sfx].image = images[fn]
         WORLD.nodes["Rotate" + sfx].inputs["Rotation"].default_value[2] = math.radians(light_rot[idx])
         WORLD.nodes["EnvBackground" + sfx].inputs["Strength"].default_value = strength
@@ -306,7 +307,7 @@ def orbit():
     one move from the last reveal frame to the first macro frame, so neither cut jumps. It starts
     and ends at rest and slows down for the lighting shot so the light changes read."""
     p, ramp = PRESET_N, 24
-    n = p + LIGHT_N * len(LIGHTS)
+    n = p + LIGHT_N * len(LIGHT_SHOW)
     steps = [ease(min(1, (f + 1) / ramp)) * ease(min(1, (n - 1 - f) / ramp))
              * (1 + (LIGHT_SLOW - 1) * ease(min(1, max(0, f - p + 1) / ramp))) for f in range(n - 1)]
     cum = np.concatenate([[0.0], np.cumsum(steps)])
@@ -428,16 +429,22 @@ def shoot_macro(timing):
 
 
 def shoot_lighting(timing):
-    """Picks up from the last presets frame (Wood Fill) and blends back to PLA, then cross-fades
-    from each HDRI to the next in the last LIGHT_BLEND frames of its segment, ending on the studio light
-    of the macro shot."""
+    """Picks up from the last presets frame (Wood Fill, studio light) and blends back to PLA while
+    the studio light fades into the first HDRI, then cross-fades from each HDRI to the next in the
+    last LIGHT_BLEND frames of its segment, ending on the studio light of the macro shot."""
     wood, pla = settings_values(*FILAMENTS[-1][1:]), settings_values(*FILAMENTS[0][1:])
     apply_values(pla)
-    total = LIGHT_N * len(LIGHTS)
+    total = LIGHT_N * len(LIGHT_SHOW)
     for i in range(total):
-        k, j = divmod(i, LIGHT_N)
-        t = ease((j - (LIGHT_N - LIGHT_BLEND) + 1) / LIGHT_BLEND) if j >= LIGHT_N - LIGHT_BLEND else 0.0
-        set_light(k, (k + 1) % len(LIGHTS), t)
+        s, j = divmod(i, LIGHT_N)
+        k = LIGHT_SHOW[s]
+        if s == 0 and j < LIGHT_BLEND:
+            set_light(0, k, ease((j + 1) / LIGHT_BLEND))
+        elif j >= LIGHT_N - LIGHT_BLEND:
+            nxt = LIGHT_SHOW[s + 1] if s + 1 < len(LIGHT_SHOW) else 0
+            set_light(k, nxt, ease((j - (LIGHT_N - LIGHT_BLEND) + 1) / LIGHT_BLEND))
+        else:
+            set_light(k)
         apply_values(lerp_values(wood, pla, ease(min(1.0, (i + 1) / BLEND))))
         set_camera(*ORBIT[PRESET_N + i], DIST)
         render("lighting", i, total, timing)
