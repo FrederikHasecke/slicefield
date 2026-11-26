@@ -226,6 +226,7 @@ def preset_card(i):
     c.header("Filament")
     c.prop("Color", v["color"], "color")
     c.prop("Roughness", f"{v['roughness']:.2f}")
+    c.prop("Metallic", f"{v['metallic']:.2f}")
     c.prop("Subsurface", f"{v['subsurface']:.2f}")
     c.prop("Transmission", f"{v['transmission']:.2f}")
     c.space(4)

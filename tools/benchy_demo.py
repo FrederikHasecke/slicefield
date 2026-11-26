@@ -3,7 +3,7 @@ and shoot it with Cycles under HDRI lighting in several filament and lighting pr
 
     tools/check.sh run blender -b --factory-startup --python tools/benchy_demo.py -- \
         --stl 3DBenchy.stl --hdri-dir DIR --shot SHOT [--res 1280] [--samples 128] \
-        [--frame N,N] [--out out/benchy_video] [--denoise] [--cpu]
+        [--frame N,N] [--out out/benchy_video] [--no-denoise] [--cpu]
 
 SHOT is one of clay, reveal, presets, macro, lighting or all. Frames go to OUT/frames/SHOT/ and
 existing ones are skipped, so an interrupted run resumes. --frame N,N renders only those frames of the
@@ -59,8 +59,8 @@ REVEAL_AZ = (70.0, 100.0)  # the clay shot ends at 70
 MACRO_AZ, MACRO_EL = 38.0, math.degrees(math.atan(0.3))  # first macro frame
 LIGHT_SLOW = 0.25  # orbit speed in the lighting shot, relative to the presets shot
 LIGHT_BLEND = 16  # frames of HDRI cross-fade
-LERP_KEYS = ("color", "roughness", "subsurface", "transmission", "grain", "grain_size", "streak",
-             "mottle", "glint")
+LERP_KEYS = ("color", "roughness", "metallic", "subsurface", "transmission", "grain", "grain_size",
+             "streak", "mottle", "glint")
 
 sc = bpy.context.scene
 for o in list(bpy.data.objects):
@@ -93,7 +93,8 @@ def setup_render():
     sc.render.threads_mode = "FIXED"
     sc.render.threads = int(os.environ.get("SF_THREADS", 2))
     sc.cycles.samples = SAMPLES
-    sc.cycles.use_denoising = "--denoise" in argv  # off: it can soften the layer lines
+    # 128 samples leave speckle in bounce-lit and transmissive areas; OIDN keeps the layer lines
+    sc.cycles.use_denoising = "--no-denoise" not in argv
     sc.cycles.denoiser = "OPENIMAGEDENOISE"
     sc.cycles.denoising_use_gpu = True
     sc.cycles.sample_clamp_indirect = 8.0
