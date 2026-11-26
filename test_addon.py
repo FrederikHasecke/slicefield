@@ -394,6 +394,9 @@ assert cyl.data.uv_layers.active.name == bake.BAKE_UV
 _pbr = bpy.data.materials[f"{cyl.name} PBR"]
 _tex = {n.image.name: n.image for n in _pbr.node_tree.nodes if n.bl_idname == "ShaderNodeTexImage"}
 assert sorted(_tex) == sorted(f"Cyl_{k}.png" for k in ("basecolor", "roughness", "normal")), _tex
+_ms = core.setting_socket(core.object_settings(cyl), "metallic")   # a metallic look gets the map
+_ms.default_value = 0.7; assert bake.has_metallic([_look])
+_ms.default_value = 0.0; assert not bake.has_metallic([_look])
 def _px(name, d="textures", size=1024):
     im = bpy.data.images.load(bpy.path.abspath(f"//{d}/{name}.png"), check_existing=True)
     im.colorspace_settings.is_data = "normal" in name   # _normal_dx is not loaded by the bake

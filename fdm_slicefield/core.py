@@ -42,6 +42,7 @@ SETTINGS = {
     "roughness": 0.34,
     "subsurface": 0.05,
     "transmission": 0.0,
+    "metallic": 0.0,
     "line_width": 0.44,
     "perimeters": 2.0,
     "skin_angle": 45.0,
@@ -59,15 +60,16 @@ SETTINGS = {
 FILLER = ("grain", "grain_size", "streak", "mottle", "glint")
 
 def _preset(**kw):
-    """A preset also clears the filler look and transmission, so leaving Wood Fill or
-    Translucent PETG gives plain plastic."""
-    return {**{k: SETTINGS[k] for k in FILLER + ("transmission",)}, **kw}
+    """A preset also clears the filler look, transmission and metallic, so leaving Wood Fill,
+    Translucent PETG or Silk PLA gives plain plastic."""
+    return {**{k: SETTINGS[k] for k in FILLER + ("transmission", "metallic")}, **kw}
 
 
 FILAMENT_PRESETS = {
     "PLA": _preset(roughness=0.34, subsurface=0.05),
     "MATTE_PLA": _preset(roughness=0.62, subsurface=0.03),
-    "SILK_PLA": _preset(roughness=0.16, subsurface=0.02),
+    # Pearlescent pigment: highlights take the filament colour, the body goes dark off them.
+    "SILK_PLA": _preset(roughness=0.16, subsurface=0.02, metallic=0.7),
     "PETG": _preset(roughness=0.22, subsurface=0.12),
     "ABS": _preset(roughness=0.45, subsurface=0.03),
     "TRANSLUCENT_PETG": _preset(roughness=0.12, subsurface=0.0, transmission=1.0),
@@ -825,6 +827,7 @@ def build_group(ng, A, b, lay, atlas_img, index_img, settings, mm_per_unit, seam
     g.feed(bsdf.inputs["Roughness"], rough)
     g.feed(bsdf.inputs["Subsurface Weight"], P["subsurface"])
     g.feed(bsdf.inputs["Transmission Weight"], P["transmission"])
+    g.feed(bsdf.inputs["Metallic"], P["metallic"])
     bsdf.inputs["Subsurface Scale"].default_value = SUBSURFACE_MM / mm_per_unit
     bsdf.inputs["Subsurface Radius"].default_value = (1.0, 1.0, 1.0)
 
