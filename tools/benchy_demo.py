@@ -411,15 +411,17 @@ def shoot_macro(timing):
     cam.data.dof.aperture_fstop = 16.0
     az = math.radians(MACRO_AZ)
     start = TARGET + Vector((math.sin(az), -math.cos(az), 0.3)).normalized() * DIST
-    end = Vector((-1, -26, 11))  # to the starboard hull
-    focus = Vector((-1, -15.5, 10))
-    aim = Vector((-1, -15.5, 10))
+    # push in on the cabin's front corner: roof top infill and perimeter, wall layers, the
+    # bridge over the window arch, the bow deck rim and the roof-corner seam in one frame
+    aim, el = Vector((9, -3, 34)), math.radians(38)
+    end = aim + Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el))) * 75.0
     for i in range(MACRO_N):
         t = ease(i / (MACRO_N - 1))
         cam.location = start.lerp(end, t)
-        cam.rotation_euler = (aim.lerp(TARGET, 1 - t) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        look = TARGET.lerp(aim, t)
+        cam.rotation_euler = (look - cam.location).to_track_quat("-Z", "Y").to_euler()
         cam.data.lens = 70.0
-        cam.data.dof.focus_distance = (focus - cam.location).length
+        cam.data.dof.focus_distance = (look - cam.location).length
         render("macro", i, MACRO_N, timing)
     cam.data.dof.use_dof = False
 
