@@ -11,14 +11,14 @@ from . import bake, core
 
 # (panel title, setting keys, closed by default)
 GROUPS = [
-    ("Filament", ["color", "roughness", "subsurface", "transmission"], False),
+    ("Filament", ["color", "roughness", "metallic", "subsurface", "transmission"], False),
     ("Lines", ["line_width", "perimeters", "skin_angle"], False),
     ("Surface", ["relief", "layer_jitter", "road_jitter"], True),
     ("Filler", ["grain", "grain_size", "streak", "mottle", "glint"], True),
 ]
 LABELS = {
     "color": "Color", "roughness": "Roughness", "subsurface": "Subsurface",
-    "transmission": "Transmission",
+    "transmission": "Transmission", "metallic": "Metallic",
     "line_width": "Line Width (mm)", "perimeters": "Perimeters",
     "skin_angle": "Top Infill Angle (°)", "relief": "Relief Strength",
     "layer_jitter": "Layer Jitter", "road_jitter": "Line Jitter",

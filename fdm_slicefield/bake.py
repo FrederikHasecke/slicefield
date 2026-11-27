@@ -236,7 +236,17 @@ def has_metallic(mats):
                 src = spec[PROP["metallic"]]
                 if isinstance(src, str):
                     sock = n.inputs.get(src)
-                    if sock is not None and (sock.is_linked or sock.default_value > 0.0):
+                    if sock is None:
+                        continue
+                    if sock.is_linked:
+                        # the look feeds its Metallic setting: metallic only when that is
+                        fs = sock.links[0].from_socket
+                        st = getattr(fs.node, "node_tree", None)
+                        if st is None or not st.get("fdm_sf_settings"):
+                            return True
+                        if core.setting_socket(st, fs.name).default_value > 0.0:
+                            return True
+                    elif sock.default_value > 0.0:
                         return True
                 elif src > 0.0:
                     return True

@@ -35,7 +35,7 @@ Blender. There is no Windows-ARM build (shapely publishes no wheel for it).
 4. **Pick a filament preset** and a color.
 5. **Render** in Cycles or EEVEE.
 
-https://github.com/user-attachments/assets/e3fa7519-f6c7-42f4-9ab0-2214bb6a9ef8
+https://github.com/user-attachments/assets/f7dd9447-becc-44bb-a389-ed75017f8ed7
 
 <details>
 <summary>Preview loop, if the video does not load</summary>

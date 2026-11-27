@@ -36,8 +36,8 @@ FILAMENTS = [("PLA", "PLA", (0.50, 0.015, 0.012)), ("Silk PLA", "SILK_PLA", (0.7
              ("Matte PLA", "MATTE_PLA", (0.62, 0.62, 0.58)),
              ("Translucent PETG", "TRANSLUCENT_PETG", (0.10, 0.42, 0.85)),
              ("Carbon Fibre", "CARBON_FIBRE", None), ("Wood Fill", "WOOD_FILL", None)]
-LIGHTS = ["Studio softboxes", "Golden hour", "Overcast", "Hard sun"]
-HOLD, BLEND, LIGHT_N, LIGHT_BLEND = 52, 8, 48, 16
+LIGHTS = ["Golden hour", "Overcast", "Hard sun"]  # the lighting shot, as in benchy_demo.py
+HOLD, BLEND, LIGHT_N, LIGHT_BLEND = 52, 8, 64, 16
 timing = {}
 for name in ("timing_all.json", "timing_reveal.json"):
     p = os.path.join(DIR, name)
@@ -226,6 +226,7 @@ def preset_card(i):
     c.header("Filament")
     c.prop("Color", v["color"], "color")
     c.prop("Roughness", f"{v['roughness']:.2f}")
+    c.prop("Metallic", f"{v['metallic']:.2f}")
     c.prop("Subsurface", f"{v['subsurface']:.2f}")
     c.prop("Transmission", f"{v['transmission']:.2f}")
     c.space(4)
@@ -239,7 +240,8 @@ def preset_card(i):
 
 def render_card(i):
     k, j = divmod(i, LIGHT_N)  # the render cross-fades to the next HDRI over the last LIGHT_BLEND frames
-    name = LIGHTS[(k + (j >= LIGHT_N - LIGHT_BLEND // 2)) % len(LIGHTS)]
+    # the last one fades to the studio light of the macro shot: keep its name up to the cut
+    name = LIGHTS[min(k + (j >= LIGHT_N - LIGHT_BLEND // 2), len(LIGHTS) - 1)]
     c = Card("Render + World Properties", 470, 16)
     c.header("Render")
     c.prop("Render Engine", "Cycles", "dropdown", hot=True)
@@ -248,8 +250,8 @@ def render_card(i):
     c.prop("Denoise", True, "check")
     c.space(8)
     c.header("World > Surface")
-    c.prop("Environment", {"Studio softboxes": "studio.exr", "Golden hour": "sunrise.exr", "Overcast": "city.exr",
-                           "Hard sun": "courtyard.exr"}[name], "dropdown", hot=True)
+    c.prop("Environment", {"Golden hour": "sunrise.exr", "Overcast": "city.exr", "Hard sun": "courtyard.exr"}[name],
+           "dropdown", hot=True)
     c.prop("Strength", "1.0")
     c.note(["Free HDRIs: polyhaven.com (CC0)"])
     return c.done(), name
@@ -416,9 +418,10 @@ def build():
 
 
 def encode(out, count):
+    # crf 26 keeps it under GitHub's 10 MB video upload limit; layer lines look the same as at 20
     mp4 = os.path.join(DIR, "benchy_tutorial.mp4")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", os.path.join(out, "%05d.png"),
-                    "-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p",
+                    "-c:v", "libx264", "-preset", "slow", "-crf", "26", "-pix_fmt", "yuv420p",
                     "-movflags", "+faststart", mp4], check=True)
     preview(out)
     return mp4
