@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Local checks with a resource cap, so several sessions can work at once.
 #
-#   tools/check.sh [core|fast|addon|render]    default: fast
+#   tools/check.sh [core|fast|addon|render|ui]    default: fast
 #   tools/check.sh run CMD...           any other heavy job (a render, ...) under the same cap
 #
 #   core   pytest, field maths without Blender (1 thread)
@@ -9,6 +9,7 @@
 #   addon  fast + manifest validation + test_addon.py
 #   render [ARGS...]  render regression check (tests/render/check_renders.py), Cycles on
 #          the CPU and EEVEE on Mesa's software OpenGL, so it never touches the GPU
+#   ui     test_addon_ui.py: disable mid-slice/mid-bake in a Blender with a window (opens one)
 #
 # Every Blender job runs niced, on SF_THREADS threads (default 2) and under one
 # machine-wide lock, so at most one slicefield Blender job runs at a time however
@@ -47,15 +48,39 @@ render() {
         --python-exit-code 1 --python tests/render/check_renders.py -- "$@"
 }
 
+ui() {
+    # Modal operators and event timers need a window: this one opens on the desktop for
+    # about a minute, drawn by Mesa's software OpenGL so it never touches the GPU.
+    local probe pid tmp home
+    probe=$(mktemp)
+    # installed as Install from Disk does, in a user folder of its own (no user prefs read);
+    # its own TMPDIR too, so quitting does not overwrite the user's /tmp/quit.blend
+    home=$(mktemp -d)
+    mkdir -p "$home/extensions/user_default" "$home/tmp"
+    ln -s "$PWD/fdm_slicefield" "$home/extensions/user_default/fdm_slicefield"
+    env BLENDER_USER_RESOURCES="$home" TMPDIR="$home/tmp" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS="$THREADS" \
+        __EGL_VENDOR_LIBRARY_FILENAMES="${SF_EGL_VENDOR:-/usr/share/glvnd/egl_vendor.d/50_mesa.json}" \
+        SF_QUIT_PROBE="$probe" PYTHONPATH="$DEVPATH" flock "$LOCK" nice -n 19 ionice -c3 \
+        blender --python-use-system-env --threads "$THREADS" --factory-startup --gpu-backend opengl \
+        --python-exit-code 1 --python test_addon_ui.py || { rm -rf "$home" "$probe"; exit 1; }
+    read -r pid tmp < "$probe" || { echo "the UI test ended before its quit step"; rm -rf "$home" "$probe"; exit 1; }
+    rm -f "$probe"
+    if ps -p "$pid" -o args= | grep -q bake.blend; then echo "quit mid-bake left the bake running"; exit 1; fi
+    if [ -e "$tmp" ]; then echo "quit mid-bake left $tmp"; rm -rf "$home"; exit 1; fi
+    rm -rf "$home"  # rm does not follow the link into the checkout
+    echo "UI-QUIT OK"
+}
+
 case "${1:-fast}" in
     core) core ;;
     fast) fast ;;
     addon) addon ;;
     render) shift; render "$@" ;;
+    ui) ui ;;
     run)
         shift
         # Blender takes --threads for everything it does, not only the render
         if [ "$(basename "${1:-}")" = blender ]; then set -- "$1" --python-use-system-env --threads "$THREADS" "${@:2}"; fi
         capped "$@" ;;
-    *) sed -n '2,14p' "$0"; exit 2 ;;
+    *) sed -n '2,15p' "$0"; exit 2 ;;
 esac
