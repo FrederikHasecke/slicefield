@@ -377,7 +377,10 @@ def pbr_material(obj, paths, uv_name):
     is. Subsurface and transmission are constant over the part: copied from the settings."""
     import bpy
     name = f"{obj.name} PBR"
-    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat = core.find_data(bpy.data.materials, "Material", "fdm_sf_pbr", name, obj.name)
+    if mat is None:
+        mat = bpy.data.materials.new(name)
+    mat["fdm_sf_pbr"] = obj.name  # the object it belongs to; the material may be renamed
     mat.use_fake_user = True  # not in a slot yet: without it, saving the file drops it
     if mat.node_tree is None:
         mat.use_nodes = True

@@ -46,7 +46,7 @@ def active_settings(context):
         ng = core.object_settings(obj)
         if ng:
             return ng
-    return bpy.data.node_groups.get(core.SETTINGS_GROUP)
+    return core.find_settings_group()
 
 
 def _redraw(sidebar_only=False):
@@ -380,7 +380,7 @@ def _preset_op(kind, presets):
             self.report({"ERROR"}, "Slice an object first")
             return {"CANCELLED"}
         old_file = any(k not in ng.nodes for k in presets[self.preset])
-        ng = core.settings_group(ng.name)  # files sliced before a setting existed lack it
+        ng = core.settings_group(ng)  # files sliced before a setting existed lack it
         for k, v in presets[self.preset].items():
             core.setting_socket(ng, k).default_value = v
         if old_file:

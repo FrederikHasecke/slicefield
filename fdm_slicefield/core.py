@@ -611,15 +611,44 @@ class G:
         return S(self, n.outputs["Value"], v.d + 1)
 
 
-def settings_group(name=SETTINGS_GROUP):
+def find_data(coll, bl_type, flag, name, value=True):
+    """The add-on's own local datablock in coll, found by its custom property flag (equal
+    to value) and type, not by name: a user's datablock, or a library's, may carry the
+    same name. Prefers the one called name. A file saved before the flag existed is
+    accepted by name and type alone, and gets the flag."""
+    items = [d for d in coll if not d.library and d.bl_rna.identifier == bl_type]
+    marked = [d for d in items if d.get(flag) == value]
+    if marked:
+        return min(marked, key=lambda d: (d.name != name, d.name))
+    old = next((d for d in items if d.name == name and flag not in d), None)
+    if old is not None:
+        old[flag] = value
+    return old
+
+
+def find_settings_group():
+    """The shared settings group: the marked one called SETTINGS_GROUP, else any marked
+    group, a per-object copy last."""
+    import bpy
+    items = [g for g in bpy.data.node_groups
+             if not g.library and g.bl_idname == "ShaderNodeTree" and g.get("fdm_sf_settings")]
+    return min(items, key=lambda g: (g.name != SETTINGS_GROUP,
+                                     g.name.startswith(SETTINGS_GROUP + " - "), g.name),
+               default=None)
+
+
+def settings_group(ng=None):
     """Shared look parameters: one Value/RGB node per setting, exposed as group
     outputs. Editing a node here updates every material that uses the group.
-    Missing settings are added, so older files pick up new parameters."""
+    Missing settings are added, so older files pick up new parameters. Without ng this
+    is the shared group (created if there is none)."""
     import bpy
-    ng = bpy.data.node_groups.get(name)
+    ng = ng or find_settings_group()
     if ng is None:
-        ng = bpy.data.node_groups.new(name, "ShaderNodeTree")
+        ng = bpy.data.node_groups.new(SETTINGS_GROUP, "ShaderNodeTree")
         ng["fdm_sf_settings"] = True
+    elif ng.library:
+        return ng  # read-only: its sockets cannot be edited
     out = next((n for n in ng.nodes if n.bl_idname == "NodeGroupOutput"), None)
     if out is None:
         out = ng.nodes.new("NodeGroupOutput")
@@ -1152,10 +1181,11 @@ def phong_node_group():
     """Geometry Nodes group storing per-corner n n^T and (p.n) n on the final
     (evaluated) mesh, so it works after Bevel, Subsurf, Weighted Normal, ..."""
     import bpy
-    ng = bpy.data.node_groups.get(PHONG_GROUP)
+    ng = find_data(bpy.data.node_groups, "GeometryNodeTree", "fdm_sf_phong", PHONG_GROUP)
     if ng:
         return ng
     ng = bpy.data.node_groups.new(PHONG_GROUP, "GeometryNodeTree")
+    ng["fdm_sf_phong"] = True
     ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
     ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     N, L = ng.nodes, ng.links
@@ -1191,8 +1221,15 @@ def phong_node_group():
 
 
 def phong_modifier(obj):
-    return next((m for m in obj.modifiers if m.type == "NODES"
-                 and m.node_group and m.node_group.name == PHONG_GROUP), None)
+    mod = next((m for m in obj.modifiers if m.type == "NODES"
+                and m.node_group and m.node_group.get("fdm_sf_phong")), None)
+    if mod is None:  # a file from before the marker: the group by name and type
+        mod = next((m for m in obj.modifiers if m.type == "NODES" and m.node_group
+                    and m.node_group.name == PHONG_GROUP and not m.node_group.library
+                    and "fdm_sf_phong" not in m.node_group), None)
+        if mod:
+            mod.node_group["fdm_sf_phong"] = True
+    return mod
 
 
 def ensure_phong_modifier(obj):
@@ -1376,7 +1413,7 @@ def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
     old, prev = fdm_material(obj), object_group(obj)
     old_imgs = {*field_images(old).values(), *field_images(prev).values()}
     settings = settings or object_settings(obj) or settings_group()
-    settings_group(settings.name)  # add any settings missing from older files
+    settings_group(settings)  # add any settings missing from older files
     name = f"FDM_SliceField_{obj.name}"
     # The look group is rebuilt in place, so the SliceField material and any other material
     # using it keep their nodes.
