@@ -1,8 +1,9 @@
 """Command-line / Python-console entry for the slice-field material.
-Implementation and N-panel add-on: fdm_slicefield/ (core.py, __init__.py).
+Implementation and N-panel add-on: fdm_slicefield/ (core.py, __init__.py). Run it through
+`tools/check.sh run`, which puts the vendored shapely on PYTHONPATH for Blender.
 
-    blender -b --factory-startup --python-exit-code 1 --python tools/slicefield.py -- --check
-    blender -b scene.blend --python tools/slicefield.py -- \
+    tools/check.sh run blender -b --factory-startup --python-exit-code 1 --python tools/slicefield.py -- --check
+    tools/check.sh run blender -b scene.blend --python tools/slicefield.py -- \
         [--objects A,B] [--layer 0.2] [--mm] [--seam rear|aligned|random|none] [--out DIR] [--diagnostic]
         [--save copy.blend]
 """
