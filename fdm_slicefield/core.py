@@ -21,10 +21,11 @@ import numpy as np
 
 try:
     import shapely
-except ImportError:  # the manifest wheels cover Blender's Python 3.11 and 3.13 only
+except ImportError as e:  # no bundled wheel for this Python, or a broken install
     raise ImportError(
         f"SliceField needs shapely, which could not be imported on this Blender's Python "
-        f"{sys.version_info.major}.{sys.version_info.minor}") from None
+        f"{sys.version_info.major}.{sys.version_info.minor} ({e})",
+        name="shapely") from None  # addon_utils.enable fails on an ImportError without a name
 
 LAYER_H = 0.20  # mm, default; baked per object at slice time
 TEXEL = 0.08  # mm, default; the stored field is smooth, beads are generated analytically
