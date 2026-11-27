@@ -439,7 +439,6 @@ def bake_pbr(obj, out_dir, size=2048, samples=16, directx=False, uv="NEW", sourc
     res = dict(paths=paths, material=pbr_material(obj, paths, uv_name),
                texel_mm=texel_mm(obj, uv_name, size), seconds=round(time.time() - t0, 1),
                unsupported=unknown)
-    print(f"SLICEFIELD bake {obj.name}: {res}")
     return res
 
 
