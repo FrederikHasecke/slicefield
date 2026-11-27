@@ -49,7 +49,8 @@ other subjects on a PR. Put what a user should know in the `feat:`/`fix:` subjec
 keeps a release PR open on `main` that bumps the manifest version and writes
 [CHANGELOG.md](CHANGELOG.md); merging it tags and publishes the release. Do not edit the
 changelog, the manifest version or tags by hand. To force a version, add a `Release-As: X.Y.Z`
-footer to a commit.
+footer to a commit. The extensions.blender.org listing text, image choice and reviewer notes are in
+[docs/LISTING.md](docs/LISTING.md); update them with any change to what the add-on stores or does.
 
 ## Scripting and headless runs
 
@@ -91,7 +92,7 @@ outlines on those meshes come out faceted. It reads the final mesh, so modifiers
 The README video and stills come from `tools/benchy_demo.py` (scene and frames) and
 `tools/benchy_video.py` (captions and encoding). At 1920×1080, 128 samples, denoised, the 780
 frames took 1.5 h on one RTX 3080 Ti, plus 30 s of slicing. Download the
-[3DBenchy](https://www.3dbenchy.com) (CC0, by Creative Tools) and four CC0 HDRIs from
+[3DBenchy](https://www.3dbenchy.com) (CC0, by Daniel Norée and Paulo Kiefe of Creative Tools) and four CC0 HDRIs from
 [Poly Haven](https://polyhaven.com/hdris) (`studio.exr`, `sunrise.exr`, `city.exr`,
 `courtyard.exr` in one folder), then:
 
