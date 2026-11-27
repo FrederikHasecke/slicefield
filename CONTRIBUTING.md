@@ -40,6 +40,7 @@ Blender 4.2, 5.2 and 5.3.
 Build the release zips with:
 
 ```bash
+mkdir -p dist  # extension build does not create it
 blender -b --command extension build --source-dir fdm_slicefield --output-dir dist --split-platforms
 ```
 
