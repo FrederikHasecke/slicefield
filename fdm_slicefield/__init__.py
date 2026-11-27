@@ -430,7 +430,7 @@ class FDMSF_OT_make_unique(bpy.types.Operator):
 
 class FDMSF_OT_remove(bpy.types.Operator):
     bl_idname = "fdm_sf.remove"
-    bl_label = "Remove SliceField Material"
+    bl_label = "SliceField: Remove Material"
     bl_description = ("Restore the selected objects' own materials and remove the FDM Phong "
                       "modifier")
     bl_options = {"REGISTER", "UNDO"}
