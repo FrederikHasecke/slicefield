@@ -48,6 +48,24 @@ class TestBuildFields:
         assert (core.build_fields(P, tri, h=0.12)[0]["nl"]
                 > core.build_fields(P, tri, h=0.2)[0]["nl"])
 
+    def test_steps_match_build_fields(self, core, monkeypatch):
+        """The add-on runs fields_steps between UI events: small steps, rising progress
+        ending at 1, and the same fields however a layer's blocks are split."""
+        P, tri = two_boxes()
+        want = core.build_fields(P, tri, h=0.2, seam="REAR")
+        monkeypatch.setattr(core, "FIELD_CHUNK", 1)
+        steps, fs = core.fields_steps(P, tri, h=0.2, seam="REAR"), []
+        while True:
+            try:
+                fs.append(next(steps))
+            except StopIteration as done:
+                got = done.value
+                break
+        assert len(fs) > got[0]["nl"] and fs == sorted(fs) and fs[-1] == pytest.approx(1)
+        assert got[0] == want[0]
+        for a, b in zip(got[1:], want[1:]):
+            np.testing.assert_array_equal(a, b)
+
 
 @pytest.fixture(scope="module")
 def fields(core):
