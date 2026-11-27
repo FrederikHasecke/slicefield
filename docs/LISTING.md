@@ -31,7 +31,9 @@ Tutorial video: https://github.com/user-attachments/assets/f7dd9447-becc-44bb-a3
 
 - **Materials:** slicing *replaces the material slots* of the objects with a SliceField
   material and adds a node group per object (`FDM_SliceField_<object>`). The **×** in the panel
-  (Remove) brings the original materials back and deletes the modifier.
+  (Remove) brings the original materials back and deletes the modifier. The add-on finds its
+  own node groups and materials by a custom-property marker, not by name, so a data-block of
+  yours with the same name is never reused or overwritten.
 - **Modifier:** it adds a Geometry Nodes modifier named *FDM Phong* and keeps it last in the
   stack. The material needs it for smooth shading on smooth-shaded meshes.
 - **Field textures:** the per-layer slice data is *packed into the .blend*. This can reach
@@ -41,6 +43,10 @@ Tutorial video: https://github.com/user-attachments/assets/f7dd9447-becc-44bb-a3
 - **Bake PBR Maps** saves a temporary copy of the .blend, bakes in a *second Blender process*
   on that copy (so it needs about as much memory again while it runs), and writes PNG files to
   the folder you choose. The copy is deleted afterwards. Esc cancels and stops the process.
+  The bake also changes the baked objects: it adds a UV map named *SliceField Bake* to the mesh
+  (Smart UV Project, made the active UV map; your render UV map stays as it was, unless the mesh
+  had none) and creates a material named *<object> PBR*, with a fake user, on the baked maps.
+  *Active UV Map* in the bake settings bakes into your own map instead.
 
 ### Platforms and requirements
 
@@ -109,8 +115,14 @@ want explained:
 - Subprocess: Bake PBR Maps runs a second Blender (bpy.app.binary_path, background mode) on a
   temporary saved copy of the .blend. Cycles baking blocks its process, so the UI would freeze
   for the whole bake and could not be split into short steps; in a second process Esc just
-  stops it. The temp folder is under the
-  system temp dir and is removed afterwards.
+  stops it. The temp folder is under the system temp dir and is removed afterwards.
+- Disabling the extension: unregister() drops a running slice (the half-done object is
+  removed), kills the bake process, removes its temp .blend copy and log, and removes the
+  timers and modal handlers; quitting Blender mid-bake does the same through atexit.
+- Data-blocks: the node groups and the PBR material are found by a custom-property marker, not
+  by name, so same-named data-blocks of the user or from a library are not reused. Unmarked ones
+  from files saved by earlier versions are accepted by name and type and get the marker on the
+  next slice or bake.
 - Wheels: shapely (with GEOS) is a binary package, bundled as wheels in the manifest for each
   platform (cp311 for Blender 4.2-4.5, cp313 for 5.x). There is no pure-Python alternative for
   robust polygon offsetting and boolean operations. tools/wheels.py downloads them from PyPI
@@ -126,8 +138,8 @@ want explained:
 ## Checklist for the manual upload
 
 Done by hand in the web form, after the release PR is merged and the build has attached the
-zips (never before the manifest items in #53 and #54 are merged and the fresh-profile install
-check in #61 has passed):
+zips, and after the fresh-profile install check in #61 has passed. The text above assumes the
+changes of #53 to #57 (manifest, no `sys.path` change, no threads, disable cleanup, markers):
 
 1. Sign in at extensions.blender.org and open *Upload Extension*.
 2. Upload one zip, then add the other platforms to the same version.
