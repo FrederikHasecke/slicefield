@@ -22,7 +22,7 @@ tools/check.sh core       # pytest, field maths without Blender
 tools/check.sh            # core + in-Blender field check
 tools/check.sh addon      # adds manifest validation and test_addon.py
 tools/check.sh render     # small Cycles + EEVEE renders vs tests/render/ref (CPU only)
-tools/check.sh ui         # disable mid-slice/mid-bake with real modal operators (opens a window)
+tools/check.sh ui         # disable and quit mid-slice/mid-bake with real modal operators (opens a window)
 ```
 
 `ui` needs a desktop session: the modal operators and their event timers only run in a Blender
