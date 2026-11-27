@@ -58,7 +58,10 @@ that platform.
 
 SliceField makes no network connections and has no updater. It does not need *Allow Online
 Access*. It reads and writes only the .blend, `//slicefield_fields/` (if you choose external
-storage) and the PBR map folder you pick.
+storage) and the PBR map folder you pick, plus temporary files in the temp folder: the
+field EXRs until they are packed and the bake's copy of the .blend, both deleted afterwards.
+External storage in a file that was never saved also writes to the temp folder; slicing warns
+about it.
 
 ### Credits
 
