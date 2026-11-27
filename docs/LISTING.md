@@ -121,7 +121,9 @@ want explained:
   stops it. The temp folder is under the system temp dir and is removed afterwards.
 - Disabling the extension: unregister() drops a running slice (the half-done object is
   removed), kills the bake process, removes its temp .blend copy and log, and removes the
-  timers and modal handlers; quitting Blender mid-bake does the same through atexit.
+  timers and modal handlers. Quitting Blender mid-slice or mid-bake stops the work too: on
+  exit Blender calls the running operator's cancel() and then unregister(). An atexit hook
+  stops a bake that is still running if Python exits without them.
 - Data-blocks: the node groups and the PBR material are found by a custom-property marker, not
   by name, so same-named data-blocks of the user or from a library are not reused. Unmarked ones
   from files saved by earlier versions are accepted by name and type and get the marker on the
