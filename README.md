@@ -34,8 +34,8 @@ Tools, public domain (CC0 1.0), from [3dbenchy.com](https://www.3dbenchy.com).
 2. **Set the units** so it has its real size: *Scene Properties → Units*, Unit Scale 0.001 and
    Length Millimeters for an STL in mm, or click *Use 1 Unit = 1 mm* in the SliceField panel.
 3. **Slice:** select the objects, then *3D Viewport → Sidebar (N) → SliceField → Slice & Apply*.
-   Slicing runs in the background (**Esc** cancels) and takes 0.3–40 s per part; the 243k-triangle
-   3DBenchy takes 30 s.
+   Slicing runs in short steps, so Blender stays usable (**Esc** cancels), and takes 0.3–40 s per
+   part; the 243k-triangle 3DBenchy takes 30 s.
 4. **Pick a filament preset** and a color.
 5. **Render** in Cycles or EEVEE.
 
