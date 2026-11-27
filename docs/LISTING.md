@@ -126,10 +126,16 @@ want explained:
   by name, so same-named data-blocks of the user or from a library are not reused. Unmarked ones
   from files saved by earlier versions are accepted by name and type and get the marker on the
   next slice or bake.
-- Wheels: shapely (with GEOS) is a binary package, bundled as wheels in the manifest for each
-  platform (cp311 for Blender 4.2-4.5, cp313 for 5.x). There is no pure-Python alternative for
-  robust polygon offsetting and boolean operations. tools/wheels.py downloads them from PyPI
-  and rewrites the manifest list. Windows-ARM is not listed because shapely has no wheel for it.
+- Wheels: the only binary files in the zip are the unmodified PyPI wheels of shapely 2.1.2
+  (BSD-3-Clause; the GEOS library inside is LGPL-2.1), bundled per platform as the add-on
+  guidelines describe for third-party modules (cp311 for Blender 4.2-4.5, cp313 for 5.x). All
+  of SliceField's own code is Python. The wheels' copyright holders are in the manifest's
+  copyright list (Terms of Service 1.3). The zip has no images, fonts or other assets that
+  Terms of Service 1.2 would require to be CC0. shapely provides the STRtree nearest-segment
+  distances that fill the field atlas (core.fields_steps, DESIGN.md note 2), and the loop
+  merging and point projection that place the seams. tools/wheels.py downloads the wheels from
+  PyPI and rewrites the manifest list. Windows-ARM is not listed because shapely has no wheel
+  for it.
 - Permissions: "files" because the add-on writes EXR field textures next to the .blend
   (external storage), PNG maps to a folder the user picks and a temporary .blend copy for
   baking. No network use.
