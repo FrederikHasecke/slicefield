@@ -6,6 +6,7 @@ check.sh links the extension into the "user_default" repository of a temporary
 BLENDER_USER_RESOURCES, where Install from Disk puts it; the bake's second Blender finds it
 there too. The run ends by quitting Blender mid-bake; check.sh then checks that the second
 Blender and the temp copy of the .blend are gone (SF_QUIT_PROBE: the file for its pid, dir).
+A second run (SF_UI_SCENARIO=quit_slice) quits mid-slice.
 """
 import os, sys, tempfile, time, traceback, bpy
 
@@ -163,7 +164,30 @@ def scenario():
     bpy.ops.wm.quit_blender()
 
 
-steps = scenario()
+def quit_mid_slice():
+    """SF_UI_SCENARIO=quit_slice, a run of its own: quit while a modal slice is under way.
+    check.sh checks that Blender exits with 0 and prints no Python error on the way out
+    (on exit Blender calls the operator's cancel(), then the add-on's unregister())."""
+    A = enable()
+    for o in list(bpy.context.scene.objects):
+        bpy.data.objects.remove(o)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=30, location=(0, 0, 30))
+    big = bpy.context.object; big.name = "Big"
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(tempfile.mkdtemp(), "quit.blend"))
+    bpy.context.scene.fdm_sf.units = "MM"
+    prefs.view.use_save_prompt = False  # this profile only: quit without the unsaved-changes popup
+    select(big)
+    calls = count_calls(A.FDMSF_OT_slice)
+    with bpy.context.temp_override(**view3d()):
+        assert bpy.ops.fdm_sf.slice("INVOKE_DEFAULT") == {"RUNNING_MODAL"}
+    yield from wait(lambda: calls[0] > 2 and A.JOB and A.JOB.work is not None,
+                    "the slice's modal() to run")
+    assert A.JOB.progress < 1.0 and not errors, errors
+    step("quitting mid-slice")
+    bpy.ops.wm.quit_blender()
+
+
+steps = quit_mid_slice() if os.environ.get("SF_UI_SCENARIO") == "quit_slice" else scenario()
 
 
 def tick():
