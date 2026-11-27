@@ -20,8 +20,8 @@ Tutorial video: https://github.com/user-attachments/assets/f7dd9447-becc-44bb-a3
 ### What it does
 
 - **Slice & Apply** (3D Viewport → Sidebar → SliceField) slices the selected meshes in their
-  current orientation (+Z is the build direction) in a background thread and takes 0.3-40 s per
-  part. Esc cancels.
+  current orientation (+Z is the build direction) in short steps between UI events, so Blender
+  stays usable while it runs, and takes 0.3-40 s per part. Esc cancels.
 - Filament presets (PLA, Matte PLA, Silk PLA, PETG, ABS, Translucent PETG, TPU, Carbon Fibre,
   Wood Fill) and live settings: color, roughness, line width, perimeters, relief, jitter.
 - **Bake PBR Maps** (panel *Export PBR Maps*) bakes the look to PNG maps for game engines and
@@ -100,14 +100,16 @@ Put in the version's *Notes* field:
 SliceField slices meshes and renders the result as a node material. Things a reviewer might
 want explained:
 
-- Threads (threading): SliceJob (__init__.py) runs core.build_fields on a worker thread so the
-  modal operator keeps Blender responsive. The worker uses NumPy and shapely only and never
-  touches bpy: mesh data is read on the main thread before it starts and the material is built
-  on the main thread after it ends. BakeJob (bake.py) has a second thread that only reads the
-  worker Blender's stdout pipe.
+- Threads: the add-on starts no Python threads and does not import threading. Slicing runs on
+  Blender's main thread: core.fields_steps is a generator, and the modal operator's timer runs
+  it for about 20 ms per tick and then hands control back to Blender (a step is at most 31 ms
+  on the 3DBenchy at 225,706 triangles; reading the mesh, 0.49 s, blocks longer). Esc drops the
+  half-done object. The bake's progress is read from a log file of the second Blender on the
+  operator's timer, not from a pipe with a reader thread. See DESIGN.md, note 11.
 - Subprocess: Bake PBR Maps runs a second Blender (bpy.app.binary_path, background mode) on a
   temporary saved copy of the .blend. Cycles baking blocks its process, so the UI would freeze
-  for the whole bake; in a second process Esc just stops it. The temp folder is under the
+  for the whole bake and could not be split into short steps; in a second process Esc just
+  stops it. The temp folder is under the
   system temp dir and is removed afterwards.
 - Wheels: shapely (with GEOS) is a binary package, bundled as wheels in the manifest for each
   platform (cp311 for Blender 4.2-4.5, cp313 for 5.x). There is no pure-Python alternative for
