@@ -329,6 +329,7 @@ try:
     raise AssertionError("write_exr wrote nothing and raised nothing")
 except RuntimeError as e:
     assert "could not write" in str(e) and _bad in str(e), e
+    assert str(e).split(_bad + ": ", 1)[1].strip(), f"the OpenImageIO cause is missing: {e}"
 # 0.2.0 files: the FDM material sat on a mesh shared by linked duplicates. Migrating or
 # removing one duplicate must not change what the others show.
 bpy.ops.mesh.primitive_cube_add(size=10, location=(0, -40, 5))
