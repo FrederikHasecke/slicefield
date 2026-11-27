@@ -78,15 +78,16 @@
 
 11. **No Python threads.** Blender supports them only while its main thread waits for them,
    so slicing runs on the main thread in short steps. `core.fields_steps` is `build_fields` as a
-   generator that yields after every 8 blocks of a layer (`FIELD_CHUNK`) and every seam layer;
-   the modal operator's 10 ms timer runs steps for 50 ms per tick and hands control back to
-   Blender in between. On the 3DBenchy (225,706 triangles, unit scale 0.001, 2 threads) a step
-   takes under 50 ms except the mesh read (0.49 s, also on the main thread before) and the
-   block marking (0.3 s); Slice & Apply takes 28.6 s against 28.0 s with the former worker
-   thread, and Blender spends about 1 ms per tick on events and redraws. The bake worker
-   Blender writes its progress to a log file in its temp folder, which the bake operator's
-   timer reads, instead of a pipe with a reader thread. A `multiprocessing` worker would copy
-   the triangles in and the atlas (up to 1 GB) out, so it is not used.
+   generator that yields per layer while marking blocks, after every 4 blocks of a layer
+   (`FIELD_CHUNK`) and after every seam layer; the modal operator's 10 ms timer runs steps for
+   20 ms per tick and hands control back to Blender in between, redrawing only the sidebar's
+   progress bar. On the 3DBenchy (225,706 triangles, unit scale 0.001, 2 threads) a step takes
+   at most 31 ms; only the mesh read (0.49 s) blocks longer, as it did with the former worker
+   thread. Slice & Apply takes 29.0 s against 28.0 s with that thread, and a wheel zoom during
+   slicing shows after 48 ms (p50, max 77 ms; 2 ms with the thread). The bake worker Blender
+   writes its progress to a log file in its temp folder, which the bake operator's timer reads,
+   instead of a pipe with a reader thread. A `multiprocessing` worker would copy the triangles
+   in and the atlas (up to 1 GB) out, so it is not used.
 
 `self_check()` verifies the atlas packing and lookup against exact distances on a plate
 with a hole (max error 0.017 mm at the hole corner) and the layer convention under 1e-4 mm noise.

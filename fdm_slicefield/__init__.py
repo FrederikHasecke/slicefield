@@ -48,11 +48,17 @@ def active_settings(context):
     return bpy.data.node_groups.get(core.SETTINGS_GROUP)
 
 
-def _redraw():
+def _redraw(sidebar_only=False):
     for win in bpy.context.window_manager.windows:
         for area in win.screen.areas:
-            if area.type == "VIEW_3D":
+            if area.type != "VIEW_3D":
+                continue
+            if not sidebar_only:
                 area.tag_redraw()
+                continue
+            for region in area.regions:
+                if region.type == "UI":
+                    region.tag_redraw()
 
 
 def _check_dirty():
@@ -320,7 +326,7 @@ class FDMSF_OT_slice(bpy.types.Operator):
         if event.type == "ESC" and event.value == "PRESS":
             JOB.cancel = True
         elif event.type == "TIMER":
-            if JOB.step(budget=0.05):
+            if JOB.step(budget=0.02):
                 return self._end(context)
             self._status(context)
         elif event.type in NAV_EVENTS:
@@ -336,7 +342,7 @@ class FDMSF_OT_slice(bpy.types.Operator):
         context.workspace.status_text_set(
             f"Slicing {JOB.current} ({JOB.i + 1}/{len(JOB.names)}): "
             f"{JOB.frac * 100:.0f}%   Esc: cancel")
-        _redraw()
+        _redraw(sidebar_only=True)  # the progress bar; redrawing the viewport costs a frame
 
     def _end(self, context):
         global JOB

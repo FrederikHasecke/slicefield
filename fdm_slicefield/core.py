@@ -142,8 +142,9 @@ def slice_segments(V, z):
     return np.take_along_axis(pts, pick[:, :, None], 1)  # (k,2,2)
 
 
-def mark_blocks(V, nl, x0, y0, nbx, nby, h, texel):
-    """Boolean (nl,nby,nbx): blocks that can hold tread pixels of each layer."""
+def mark_steps(V, nl, x0, y0, nbx, nby, h, texel):
+    """Boolean (nl,nby,nbx): blocks that can hold tread pixels of each layer. A generator
+    (see fields_steps): yields before each layer and returns the array."""
     n = np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0])
     nz = n[:, 2] / np.maximum(np.linalg.norm(n, axis=1), 1e-30)
     V = V[np.abs(nz) >= A_MIN]
@@ -151,6 +152,7 @@ def mark_blocks(V, nl, x0, y0, nbx, nby, h, texel):
     bs, pad = BLOCK * texel, 2 * texel
     marks = np.zeros((nl, nby, nbx), bool)
     for j in range(nl):
+        yield 0.0
         # Tread pixels of layer j sit at mesh z in [(j-.5)h, (j+1.5)h) - eps; widen by h/2.
         lo, hi = (j - 1.0) * h - Z_EPS, (j + 2.0) * h - Z_EPS
         sel = (zmax >= lo) & (zmin <= hi)
@@ -314,8 +316,8 @@ def build_fields(P, tri, h=LAYER_H, texel=TEXEL, seam=SEAM, progress=None):
 
 # Per layer and per FIELD_CHUNK blocks of a layer: the add-on runs the steps on Blender's
 # main thread between UI events (Python threads are not supported alongside Blender), so a
-# step must stay short. On the 3DBenchy a whole layer takes up to 0.5 s, 8 blocks under 50 ms.
-FIELD_CHUNK = 8
+# step must stay short. On the 3DBenchy a whole layer takes up to 0.5 s, 4 blocks up to 31 ms.
+FIELD_CHUNK = 4
 
 
 def fields_steps(P, tri, h=LAYER_H, texel=TEXEL, seam=SEAM):
@@ -331,7 +333,7 @@ def fields_steps(P, tri, h=LAYER_H, texel=TEXEL, seam=SEAM):
     nby = int(math.ceil((hi[1] - y0) / bs)) + 1
     nl = int(math.ceil((hi[2] + Z_EPS) / h)) + 1
 
-    marks = mark_blocks(V, nl, x0, y0, nbx, nby, h, texel)
+    marks = yield from mark_steps(V, nl, x0, y0, nbx, nby, h, texel)
     slots = np.argwhere(marks)  # (s, [j, by, bx]) sorted by layer
     # Blender holds every float image as RGBA float32, so a 1-channel atlas would
     # waste 3 of 4 channels: slot s lives in channel s % 4 of tile s // 4.
