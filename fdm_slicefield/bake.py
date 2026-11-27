@@ -17,7 +17,6 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
 
 import numpy as np
@@ -378,7 +377,10 @@ def pbr_material(obj, paths, uv_name):
     is. Subsurface and transmission are constant over the part: copied from the settings."""
     import bpy
     name = f"{obj.name} PBR"
-    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat = core.find_data(bpy.data.materials, "Material", "fdm_sf_pbr", name, obj)
+    if mat is None:
+        mat = bpy.data.materials.new(name)
+    mat["fdm_sf_pbr"] = obj  # its owner: a pointer survives renames of either, unlike a name
     mat.use_fake_user = True  # not in a slot yet: without it, saving the file drops it
     if mat.node_tree is None:
         mat.use_nodes = True
@@ -489,7 +491,7 @@ class BakeJob:
                 self.failed.append(f"{obj.name}: {e}")
         self.names = todo
         self.step, self.steps, self.current = 0, max(len(todo), 1), ""
-        self.tail, self.proc = [], None
+        self.tail, self.proc, self.log, self.timer = [], None, None, None
         if not todo:
             return
         self.tmp = tempfile.mkdtemp(prefix="slicefield_bake_")
@@ -506,16 +508,24 @@ class BakeJob:
                                  ids=[d.id for d in p.devices if d.use])
         # the worker sees the same Python environment as this Blender (dev runs set PYTHONPATH)
         env_flag = [] if sys.flags.ignore_environment else ["--python-use-system-env"]
-        self.proc = subprocess.Popen(
-            [bpy.app.binary_path, *env_flag, "--threads", str(bpy.context.scene.render.threads),
-             "-b", blend, "--python-exit-code", "1", "--python-expr", code, "--", json.dumps(job)],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-            text=True, bufsize=1)
-        self.reader = threading.Thread(target=self._read, daemon=True)
-        self.reader.start()
+        # The worker writes to a file that running() reads on the operator's timer: a pipe
+        # would need a reader thread, and Python threads are not supported alongside Blender.
+        log = os.path.join(self.tmp, "worker.log")
+        with open(log, "w") as out:
+            self.proc = subprocess.Popen(
+                [bpy.app.binary_path, *env_flag, "--threads",
+                 str(bpy.context.scene.render.threads), "-b", blend, "--python-exit-code", "1",
+                 "--python-expr", code, "--", json.dumps(job)],
+                stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        self.log, self.partial = open(log, encoding="utf-8", errors="replace"), ""
 
     def _read(self):
-        for line in self.proc.stdout:
+        """Handle the lines the worker has finished writing since the last call."""
+        if self.log is None:
+            return
+        lines = (self.partial + self.log.read()).split("\n")
+        self.partial = lines.pop()
+        for line in lines:
             if not line.startswith(TAG):
                 self.tail = (self.tail + [line.rstrip()])[-20:]
                 continue
@@ -532,6 +542,7 @@ class BakeJob:
         return self.step / self.steps
 
     def running(self):
+        self._read()
         return self.proc is not None and self.proc.poll() is None
 
     def finish(self):
@@ -539,7 +550,8 @@ class BakeJob:
         bake_pbr's, without "seconds"; failures go to self.failed."""
         import bpy
         if self.proc is not None:
-            self.reader.join()
+            self.proc.wait()
+            self._read()
             self._cleanup()
         out = {}
         for name in self.names:
@@ -563,9 +575,11 @@ class BakeJob:
             self.proc.kill()
         if self.proc is not None:
             self.proc.wait()
-            self.reader.join()
             self._cleanup()
 
     def _cleanup(self):
         import shutil
+        if self.log is not None:
+            self.log.close()  # Windows cannot delete an open file
+            self.log = None
         shutil.rmtree(self.tmp, ignore_errors=True)

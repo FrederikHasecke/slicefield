@@ -285,11 +285,12 @@ core.mesh_arrays = counted
 o3.data.vertices[0].co.z += 0.002; o3.data.update(); bpy.context.view_layer.update(); A._check_dirty()
 core.mesh_arrays = orig
 assert calls[0] == 1 and o3.name in A.STALE and not A._dirty, (calls, A.STALE, A._dirty)
-# the modal operator's job: fields on a worker thread, Esc, one bad object among good ones
+# the modal operator's job: fields in short steps on the main thread, Esc, one bad object
+# among good ones
 import time
 def run(job):
     t0 = time.time()
-    while not job.step(threaded=True):
+    while not job.step(budget=0.01):
         assert time.time() - t0 < 300, "slice job hangs"
         time.sleep(0.01)
     return job
@@ -298,14 +299,15 @@ assert job.done == ["Sphere"] and not job.failed and not job.cancelled, vars(job
 bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=30, location=(0, 80, 30))
 big = bpy.context.object; big.name = "Big"
 job = A.SliceJob(bpy.context, [big, o2])
-assert not job.step(threaded=True) and job.thread                  # worker started on Big
-job.cancel.set()
+assert not job.step(budget=0.0) and job.work and job.i == 0        # Big is under way
+job.cancel = True
 run(job)
 assert job.cancelled and not job.done and job.i == 1, vars(job)  # Sphere never started
 assert "fdm_sf" not in big and core.fdm_material(big) is None and core.phong_modifier(big) is None
-mat_before = core.fdm_material(o2)                           # Esc after the last tick
+mat_before = core.fdm_material(o2)              # Esc while re-slicing keeps the material
 job = A.SliceJob(bpy.context, [o2])
-job.step(threaded=True); job.thread.join(); job.cancel.set()
+assert not job.step(budget=0.0) and job.work                       # Esc mid re-slice
+job.cancel = True
 run(job)
 assert job.cancelled and not job.done and core.fdm_material(o2) is mat_before, vars(job)
 empty = bpy.data.objects.new("NoFaces", bpy.data.meshes.new("NoFaces"))
@@ -507,9 +509,10 @@ job.cancel()
 assert not job.running() and not os.path.exists(job.tmp) and not os.path.exists(bpy.path.abspath("//bg2/Cyl_normal.png"))
 # the operator's modal path (invoke, TIMER until done, Esc), with a stub window manager:
 # background Blender has no window for the timer
+_removed = []
 class _WM:
     def event_timer_add(self, *a, **k): return "timer"
-    def event_timer_remove(self, t): assert t == "timer"
+    def event_timer_remove(self, t): assert t == "timer"; _removed.append(t)
     def modal_handler_add(self, op): pass
 class _WS:
     def status_text_set(self, text): self.text = text
@@ -528,16 +531,104 @@ assert _op.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"} and A.BA
 assert not A.FDMSF_OT_bake_pbr.poll(_ctx), "a second bake while one runs"
 assert _op.modal(_ctx, _Ev("MOUSEMOVE")) == {"PASS_THROUGH"}
 assert _op.modal(_ctx, _Ev("A", "PRESS")) == {"RUNNING_MODAL"}      # edits wait
-_t0 = time.time()
+_t0, _seen = time.time(), set()
 while (_ret := _op.modal(_ctx, _Ev("TIMER"))) == {"RUNNING_MODAL"}:
     assert time.time() - _t0 < 300
+    _seen.add(A.BAKE_JOB.current)
     time.sleep(0.2)
 assert _ret == {"FINISHED"} and A.BAKE_JOB is None and _ctx.workspace.text is None, _op.reports
+assert any(c.startswith("Cyl: ") for c in _seen), _seen  # progress came through the log file
 assert os.path.exists(bpy.path.abspath("//modal/Cyl_basecolor.png")), _op.reports
 _op = _Op()
 assert _op.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"}
 _tmp = A.BAKE_JOB.tmp
 assert _op.modal(_ctx, _Ev("ESC", "PRESS")) == {"CANCELLED"} and A.BAKE_JOB is None
 assert ("WARNING", "Bake cancelled") in _op.reports and not os.path.exists(_tmp)
+# disabling the extension mid-slice and mid-bake stops the slice, kills the second Blender,
+# removes the temp copy of the .blend (and its log) and the timers, and it can be enabled again
+class _SOp(_Op): pass
+for _k in ("_job", "invoke", "modal", "cancel", "_status", "_end", "_report"):
+    setattr(_SOp, _k, A.FDMSF_OT_slice.__dict__[_k])
+for o in bpy.data.objects: o.select_set(o is big)
+bpy.context.view_layer.objects.active = big
+_sctx = type("C", (), dict(scene=scn, selected_objects=[big], active_object=big, mode="OBJECT",
+                           window=None, window_manager=_WM(), workspace=_WS(),
+                           view_layer=bpy.context.view_layer))()
+assert _SOp().invoke(_sctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"} and A.JOB
+assert _SOp().modal(_sctx, _Ev("TIMER")) == {"RUNNING_MODAL"}
+assert A.JOB.work is not None and not A.JOB.cancelled, "slice should be mid-object"
+_removed.clear()
+_bop = _Op()
+scn.fdm_sf.bake_size, scn.fdm_sf.bake_dir = "1024", "//unreg"
+assert _bop.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"}
+_bjob = A.BAKE_JOB
+_proc, _btmp, _log = _bjob.proc, _bjob.tmp, _bjob.log
+assert _bjob.running() and os.path.isdir(_btmp)
+if not bpy.app.timers.is_registered(A._check_dirty):
+    bpy.app.timers.register(A._check_dirty, first_interval=100.0)
+bpy.app.handlers.load_post.remove(A._on_load)                # a handler already gone: no error
+A.unregister()
+assert A.JOB is None and A.BAKE_JOB is None
+assert _log.closed and len(_removed) == 2, "worker log open or event timers not removed"
+assert _proc.poll() is not None, "bake subprocess left running"
+assert not os.path.exists(_btmp), "temp copy of the .blend left"
+assert not bpy.app.timers.is_registered(A._check_dirty), "timer left registered"
+assert "fdm_sf" not in big and core.fdm_material(big) is None, "cancelled slice left changes"
+assert not hasattr(bpy.types.Scene, "fdm_sf")
+assert core.phong_modifier(big) is None, "cancelled slice left a modifier"
+A.register()
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"} and "fdm_sf" in big, "slice again after re-enable"
+# The add-on's data-blocks are found by marker and type, not by name: a renamed or
+# duplicated one is still found, a user's data-block of the same name is left alone, and a
+# file saved before the Phong group / PBR material carried a marker still works.
+_shared = core.find_settings_group()
+assert _shared is not None and _shared.get("fdm_sf_settings")
+_shared.name = "Renamed look"
+_user = bpy.data.node_groups.new(core.SETTINGS_GROUP, "ShaderNodeTree")   # the user's own group
+assert _user.name == core.SETTINGS_GROUP
+assert core.find_settings_group() is _shared and core.settings_group() is _shared
+_copy = _shared.copy()
+assert core.find_settings_group() in (_shared, _copy) and _copy.get("fdm_sf_settings")
+assert len(_user.interface.items_tree) == 0 and "fdm_sf_settings" not in _user
+bpy.data.node_groups.remove(_copy)
+_nsettings = len([g for g in bpy.data.node_groups if g.get("fdm_sf_settings")])
+core.settings_group()
+assert len([g for g in bpy.data.node_groups if g.get("fdm_sf_settings")]) == _nsettings
+bpy.data.node_groups.remove(_user)
+_shared.name = core.SETTINGS_GROUP
+_phong = core.phong_node_group()
+assert _phong.get("fdm_sf_phong") and core.phong_modifier(o2).node_group is _phong
+_phong.name = "Renamed phong"
+_user = bpy.data.node_groups.new(core.PHONG_GROUP, "ShaderNodeTree")   # same name, wrong type
+assert core.phong_node_group() is _phong and core.phong_modifier(o2).node_group is _phong
+assert core.find_data(bpy.data.node_groups, "GeometryNodeTree", "fdm_sf_unset", core.PHONG_GROUP) is None
+assert "fdm_sf_unset" not in _user and len(_user.nodes) == 0
+bpy.data.node_groups.remove(_user)
+_phong.name = core.PHONG_GROUP
+del _phong["fdm_sf_phong"]                                             # a file from 0.4.0
+assert core.phong_modifier(o2).node_group is _phong and _phong["fdm_sf_phong"]
+del _phong["fdm_sf_phong"]
+assert core.phong_node_group() is _phong and _phong["fdm_sf_phong"]
+_pbr.name = "Renamed PBR"
+_user = bpy.data.materials.new("Cyl PBR")                                # the user's own material
+if _user.node_tree is None: _user.use_nodes = True                       # 4.2; 5.x has a tree
+_unodes = len(_user.node_tree.nodes)
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
+assert _user.name == "Cyl PBR" and len(_user.node_tree.nodes) == _unodes and "fdm_sf_pbr" not in _user
+bpy.data.materials.remove(_user)
+_pbr.name = "Cyl PBR"
+del _pbr["fdm_sf_pbr"]                                                   # a file from 0.4.0
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
+cyl.name = "Cyl2"; _pbr.name = "Cyl2 PBR"                               # object and material renamed together
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
+_pbr.name = "Finished plastic"; cyl.name = "Part"                         # renamed apart, the name reused
+_other = bpy.data.objects.new("Cyl", bpy.data.meshes.new("other"))
+_pn = len(_pbr.node_tree.nodes)
+_om = bake.pbr_material(_other, {}, bake.BAKE_UV)
+assert _om is not _pbr and _om["fdm_sf_pbr"] is _other and len(_pbr.node_tree.nodes) == _pn
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr
+bpy.data.materials.remove(_om); bpy.data.objects.remove(_other)
+cyl.name = "Cyl"; _pbr.name = "Cyl PBR"
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()
