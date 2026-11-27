@@ -22,7 +22,7 @@ tools/check.sh core       # pytest, field maths without Blender
 tools/check.sh            # core + in-Blender field check
 tools/check.sh addon      # adds manifest validation and test_addon.py
 tools/check.sh render     # small Cycles + EEVEE renders vs tests/render/ref (CPU only)
-tools/check.sh ui         # disable mid-slice/mid-bake with real modal operators (opens a window)
+tools/check.sh ui         # disable and quit mid-slice/mid-bake with real modal operators (opens a window)
 ```
 
 `ui` needs a desktop session: the modal operators and their event timers only run in a Blender
@@ -40,8 +40,12 @@ Blender 4.2, 5.2 and 5.3.
 Build the release zips with:
 
 ```bash
+mkdir -p dist  # extension build does not create it
 blender -b --command extension build --source-dir fdm_slicefield --output-dir dist --split-platforms
 ```
+
+CI then installs the linux-x64 zip into a clean profile and uses it; run the same on a zip you built
+(`tools/check.sh run python3 tools/smoke_zip.py dist/<linux_x64 zip>`).
 
 Commits are [Conventional Commits](https://www.conventionalcommits.org) (`feat:` minor, `fix:`
 patch, `type!:` major; `docs`, `test`, `refactor`, `ci`, `chore` do not release), and CI rejects

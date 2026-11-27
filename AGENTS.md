@@ -37,12 +37,17 @@
   - `tools/check.sh addon`: `fast` plus manifest validation and `test_addon.py`.
   - `tools/check.sh render`: render regression check, Cycles on the CPU and EEVEE on
     Mesa's software OpenGL (no GPU), about 30 s.
+  - `tools/check.sh ui`: `test_addon_ui.py`, disabling the extension and quitting Blender
+    mid-slice and mid-bake with the real modal operators. Needs a desktop session: it opens
+    Blender windows (Mesa's software OpenGL, no GPU). Not run in CI.
   - `tools/check.sh run CMD...`: any other heavy job (a render) under the same cap.
 - Pick the smallest tier that could refute the claim, and run it once when the
   change is finished, not after each edit:
   - docs, comments, CI, tooling: no check, or `core` for a `tests/` change.
   - `core.py` field maths: `core` while iterating, `fast` at the end.
   - Blender API use (`__init__.py`, nodes, materials, images, packing): `addon` once.
+  - modal operators, timers, `register`/`unregister`, the bake's second Blender: `ui` once,
+    on 5.2 and 5.3 (CI cannot run it).
   - shader, material or field layout: `render`. A failure that is the intended effect:
     `tools/check.sh render --update`, look at the changed references, commit them.
   - shader or look: one `tools/render_tests.py` render (one object, low

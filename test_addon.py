@@ -322,6 +322,14 @@ try:
     bpy.ops.fdm_sf.slice(); raise AssertionError("nothing sliced should be an error")
 except RuntimeError as e:
     assert "NoFaces" in str(e), e
+# a field EXR that cannot be written fails the slice instead of leaving no file
+_bad = os.path.join(tempfile.mkdtemp(), "missing", "x_atlas.exr")
+try:
+    core.write_exr(_bad, np.zeros((4, 4, 4), np.float32), half=True)
+    raise AssertionError("write_exr wrote nothing and raised nothing")
+except RuntimeError as e:
+    assert "could not write" in str(e) and _bad in str(e), e
+    assert str(e).split(_bad + ": ", 1)[1].strip(), f"the OpenImageIO cause is missing: {e}"
 # 0.2.0 files: the FDM material sat on a mesh shared by linked duplicates. Migrating or
 # removing one duplicate must not change what the others show.
 bpy.ops.mesh.primitive_cube_add(size=10, location=(0, -40, 5))
@@ -507,6 +515,19 @@ assert _px("Cyl_basecolor", "bg", 256).shape == (256 * 256, 4)
 job = bake.BakeJob([cyl], "//bg2", 256, samples=1)
 job.cancel()
 assert not job.running() and not os.path.exists(job.tmp) and not os.path.exists(bpy.path.abspath("//bg2/Cyl_normal.png"))
+# a worker that cannot start leaves no temp copy of the .blend behind
+_tmps = lambda: {d for d in os.listdir(tempfile.gettempdir()) if d.startswith("slicefield_bake_")}
+_before, _popen = _tmps(), bake.subprocess.Popen
+def _no_worker(*a, **k): raise OSError("no worker")
+bake.subprocess.Popen = _no_worker
+try:
+    bake.BakeJob([cyl], "//bg3", 256, samples=1)
+    raise AssertionError("BakeJob started without its worker")
+except OSError:
+    pass
+finally:
+    bake.subprocess.Popen = _popen
+assert _tmps() == _before, "a failed start left its temp copy"
 # the operator's modal path (invoke, TIMER until done, Esc), with a stub window manager:
 # background Blender has no window for the timer
 _removed = []
@@ -525,6 +546,8 @@ for _k in ("_start", "_kw", "invoke", "modal", "cancel", "_status", "_end", "_re
     setattr(_Op, _k, A.FDMSF_OT_bake_pbr.__dict__[_k])
 _ctx = type("C", (), dict(scene=scn, selected_objects=[cyl], mode="OBJECT", window=None,
                           window_manager=_WM(), workspace=_WS()))()
+if "is_path_supports_blend_relative" in bpy.types.Property.bl_rna.properties:  # not in 4.2
+    assert scn.fdm_sf.bl_rna.properties["bake_dir"].is_path_supports_blend_relative
 scn.fdm_sf.bake_size, scn.fdm_sf.bake_dir = "1024", "//modal"
 _op = _Op()
 assert _op.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"} and A.BAKE_JOB

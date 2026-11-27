@@ -117,6 +117,13 @@ def _diag_set(self, value):
         core.setting_socket(ng, "diagnostic").default_value = float(value)
 
 
+# Newer Blenders warn when a path property without this option is set to a "//" path;
+# 4.2 has no such option.
+PATH_OPTIONS = ({"ANIMATABLE", "PATH_SUPPORTS_BLEND_RELATIVE"}
+                if "is_path_supports_blend_relative" in bpy.types.Property.bl_rna.properties
+                else {"ANIMATABLE"})
+
+
 class FDMSF_Props(bpy.types.PropertyGroup):
     units: bpy.props.EnumProperty(
         name="Model Units", default="SCENE",
@@ -159,7 +166,7 @@ class FDMSF_Props(bpy.types.PropertyGroup):
                ("ACTIVE", "Active UV Map", "Bake into the mesh's active UV map (no overlaps)")],
         description="Where the baked maps are laid out")
     bake_dir: bpy.props.StringProperty(
-        name="Folder", default="//textures/", subtype="DIR_PATH",
+        name="Folder", default="//textures/", subtype="DIR_PATH", options=PATH_OPTIONS,
         description="Folder for the PNG maps (// is the .blend's folder)")
     bake_source: bpy.props.EnumProperty(
         name="Source", default="LOOK",
@@ -293,7 +300,7 @@ NAV_EVENTS = {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE", "MIDDLEMOUSE", "WHEELUPMOUSE",
 
 class FDMSF_OT_slice(bpy.types.Operator):
     bl_idname = "fdm_sf.slice"
-    bl_label = "Slice & Apply"
+    bl_label = "SliceField: Slice & Apply"
     bl_description = ("Slice the selected meshes in their current print orientation and give "
                       "each a slice-field material and an FDM Phong modifier (pinned last; "
                       "the material needs it for smooth shading). Moving/rotating afterwards "
@@ -388,7 +395,7 @@ def _preset_op(kind, presets):
         return {"FINISHED"}
     items = [(k, k.replace("_", " ").title(), "") for k in presets]
     return type(f"FDMSF_OT_{kind}_preset", (bpy.types.Operator,), {
-        "bl_idname": f"fdm_sf.{kind}_preset", "bl_label": f"{kind.title()} Preset",
+        "bl_idname": f"fdm_sf.{kind}_preset", "bl_label": f"SliceField: {kind.title()} Preset",
         "bl_options": {"REGISTER", "UNDO"},
         "__annotations__": {"preset": bpy.props.EnumProperty(name="Preset", items=items)},
         "execute": execute})
@@ -399,7 +406,7 @@ FDMSF_OT_filament_preset = _preset_op("filament", core.FILAMENT_PRESETS)
 
 class FDMSF_OT_make_unique(bpy.types.Operator):
     bl_idname = "fdm_sf.make_unique"
-    bl_label = "Make Settings Unique"
+    bl_label = "SliceField: Make Settings Unique"
     bl_description = "Give the active object its own copy of the look settings"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -423,7 +430,7 @@ class FDMSF_OT_make_unique(bpy.types.Operator):
 
 class FDMSF_OT_remove(bpy.types.Operator):
     bl_idname = "fdm_sf.remove"
-    bl_label = "Remove SliceField Material"
+    bl_label = "SliceField: Remove Material"
     bl_description = ("Restore the selected objects' own materials and remove the FDM Phong "
                       "modifier")
     bl_options = {"REGISTER", "UNDO"}
@@ -449,7 +456,7 @@ BAKE_JOB = None  # the running background bake, for the panel
 
 class FDMSF_OT_bake_pbr(bpy.types.Operator):
     bl_idname = "fdm_sf.bake_pbr"
-    bl_label = "Bake PBR Maps"
+    bl_label = "SliceField: Bake PBR Maps"
     bl_description = ("Bake the selected sliced objects into base colour, roughness, normal (and "
                       "metallic) PNG maps with Cycles, in a second Blender, and make a plain "
                       "<object> PBR material from them for export (glTF, FBX, USD). Esc cancels")
@@ -587,7 +594,7 @@ def _selected_meshes(context, active):
 
 class FDMSF_OT_use_mm(bpy.types.Operator):
     bl_idname = "fdm_sf.use_mm"
-    bl_label = "Use 1 Unit = 1 mm"
+    bl_label = "SliceField: Use 1 Unit = 1 mm"
     bl_description = "Treat one Blender unit as 1 mm (STL/3MF imported at scale 1). Slice again to apply"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -624,14 +631,12 @@ class FDMSF_PT_main(bpy.types.Panel):
                 _wrap(box, context, f"{big.name} would print "
                                     f"{max(big.dimensions) * mm_per_unit(context) / 1000:.1f} m "
                                     "tall/wide. Millimetre data, e.g. an STL/3MF imported at scale 1?")
-                box.operator("fdm_sf.use_mm")
+                box.operator("fdm_sf.use_mm", text="Use 1 Unit = 1 mm")
 
         box = layout.box()
         box.label(text="Set before slicing", icon="MOD_LINEART")
         box.prop(props, "layer_height", text="Layer Height (mm)")
-        _wrap(box, context, HELP["layer_height"])
         box.prop(props, "texel", text="Resolution (mm)")
-        _wrap(box, context, HELP["texel"])
         box.prop(props, "seam")
         box.prop(props, "storage", text="Storage")
         if JOB:
@@ -646,6 +651,7 @@ class FDMSF_PT_main(bpy.types.Panel):
             box = layout.box().column(align=True)
             row = box.row()
             row.label(text=f"{obj.name}: {info['h']:.2f} mm layers", icon="CHECKMARK")
+            # No confirmation: Blender asks only for what Undo cannot restore, and this is undoable
             row.operator("fdm_sf.remove", text="", icon="X", emboss=False)
             # RAM once loaded. Before 0.3 the atlas had one channel, so Blender's
             # RGBA float32 copy took 8x the half-float size stored as atlas_mb.

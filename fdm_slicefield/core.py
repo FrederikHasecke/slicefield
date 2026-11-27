@@ -1004,8 +1004,12 @@ def write_exr(path, arr, half):
     spec = oiio.ImageSpec(a.shape[1], a.shape[0], a.shape[2], oiio.HALF if half else oiio.FLOAT)
     spec.attribute("compression", "zip")
     out = oiio.ImageOutput.create(path)
-    out.open(path, spec)
-    out.write_image(a)
+    if out is None:
+        raise RuntimeError(f"could not write {path}: {oiio.geterror()}")
+    if not out.open(path, spec) or not out.write_image(a):
+        err = out.geterror()
+        out.close()
+        raise RuntimeError(f"could not write {path}: {err}")
     out.close()
 
 
@@ -1441,7 +1445,6 @@ def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
                 seconds=round(time.time() - t0, 2), tris=len(tri),
                 mem_mb=field_memory_mb(atlas, index, seams))
     obj["fdm_sf"] = info
-    print(f"SLICEFIELD {obj.name}: {info}")
     return info
 
 
