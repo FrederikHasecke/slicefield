@@ -19,12 +19,13 @@ import time
 
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 try:
     import shapely
-except ImportError:  # dev checkout: shapely unpacked by `tools/wheels.py vendor` into <repo>/.vendor
-    sys.path.append(os.path.join(HERE, "..", ".vendor"))
-    import shapely
+except ImportError as e:  # no bundled wheel for this Python, or a broken install
+    raise ImportError(
+        f"SliceField needs shapely, which could not be imported on this Blender's Python "
+        f"{sys.version_info.major}.{sys.version_info.minor} ({e})",
+        name="shapely") from None  # addon_utils.enable fails on an ImportError without a name
 
 LAYER_H = 0.20  # mm, default; baked per object at slice time
 TEXEL = 0.08  # mm, default; the stored field is smooth, beads are generated analytically

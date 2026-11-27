@@ -24,6 +24,11 @@ tools/check.sh addon      # adds manifest validation and test_addon.py
 tools/check.sh render     # small Cycles + EEVEE renders vs tests/render/ref (CPU only)
 ```
 
+The add-on itself never touches `sys.path`. `tools/check.sh` (and CI) put the checkout and
+`.vendor/` on `PYTHONPATH` and start Blender with `--python-use-system-env`; do the same for a
+bare `blender` run from a checkout. The pytest suite adds `.vendor/` in `tests/conftest.py` when
+shapely is not installed.
+
 After an intended change to the look, `tools/check.sh render --update` rewrites the references
 (on Blender 5.2, the version CI compares on); commit them with the change. CI runs everything on
 Blender 4.2, 5.2 and 5.3.

@@ -106,10 +106,14 @@ jobs:
         run: blender --command extension validate fdm_slicefield
 
       - name: Field self-check
-        run: blender -b --factory-startup --python-exit-code 1 --python tools/slicefield.py -- --check
+        env:  # the package and the vendored shapely; the add-on adds no paths itself
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/.vendor
+        run: blender -b --python-use-system-env --factory-startup --python-exit-code 1 --python tools/slicefield.py -- --check
 
       - name: Add-on test
-        run: blender -b --factory-startup --python-exit-code 1 --python test_addon.py
+        env:
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/.vendor
+        run: blender -b --python-use-system-env --factory-startup --python-exit-code 1 --python test_addon.py
 
       # References exist for one Blender version only: renders differ between releases.
       - name: Render regression check
