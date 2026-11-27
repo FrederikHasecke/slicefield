@@ -1227,9 +1227,9 @@ def phong_modifier(obj):
                 and m.node_group and m.node_group.get("fdm_sf_phong")), None)
     if mod is None:  # a file from before the marker: the group by name and type
         mod = next((m for m in obj.modifiers if m.type == "NODES" and m.node_group
-                    and m.node_group.name == PHONG_GROUP and not m.node_group.library
+                    and m.node_group.name == PHONG_GROUP
                     and "fdm_sf_phong" not in m.node_group), None)
-        if mod:
+        if mod and not mod.node_group.library:  # a linked group is recognised, not edited
             mod.node_group["fdm_sf_phong"] = True
     return mod
 
