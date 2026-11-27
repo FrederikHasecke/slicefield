@@ -1,14 +1,8 @@
 # extensions.blender.org listing
 
-What goes into the upload form at extensions.blender.org, and the notes for the reviewer. The
-form takes the zip from a tagged release (`fdm_slicefield-<version>-<platform>.zip`, one per
-platform), so the listing text lives here and is pasted in. Keep it in step with the add-on and
-the README; every claim below was checked against `fdm_slicefield/`.
+Text for the upload form, pasted in by hand. Keep it in step with the add-on and the README.
 
 ## Description
-
-Paste as Markdown. It names everything the add-on does and stores (Terms of Service 3.1) and
-shows only features of the uploaded version (6.2).
 
 ```markdown
 **Make any mesh look 3D printed, in one click.** SliceField slices your model like a real FDM
@@ -75,35 +69,12 @@ Source and issues: https://github.com/FrederikHasecke/slicefield · GPL-3.0-or-l
 
 ## Images
 
-Static JPG only (no GIF; the guidelines flag heavy images). The video is linked, not embedded.
-All come from `docs/images/`; none shows the Blender logo or UI (Terms of Service 2.2), and
-none shows a feature outside the uploaded version (6.2).
-
-| Slot | File | Shows |
-|---|---|---|
-| Featured image (16:9) | `benchy_hero.jpg` | 3DBenchy in red PLA |
-| Preview 1 | `hero_plate.jpg` | Test parts: dome, cone, cylinder, stepped pyramid, ramps |
-| Preview 2 | `hero_vases.jpg` | Silk PLA and Translucent PETG vases |
-| Preview 3 | `filaments.jpg` | The six filament presets, two macros (Blender's Suzanne mesh, not the logo) |
-| Preview 4 | `details.jpg` | Macros of steps, treads, perimeters and infill |
-| Preview 5 | `own_materials.jpg` | Mixing the look group into user materials |
-
-Not for the listing: `benchy_preview.webp` (animated, 3 MB, the heavy-image rule) and the
-`pbr_export_*.jpg` comparisons, which carry three.js and Babylon.js names (Terms of Service 2.4).
-
-## 3DBenchy
-
-Terms of Service 2.4 covers trademarked images of third parties. The 3DBenchy model was
-released into the public domain by its owner (3dbenchy.com, *License* page: "CC0 1.0
-Universal"; the announcement is under *3DBenchy Sets Sail into the Public Domain!*). CC0 needs
-no permission and no credit; the site asks for attribution as a courtesy, so the description and
-the README name the authors and link 3dbenchy.com. The listing does not use a 3DBenchy logo.
-The zip contains no 3DBenchy file or image (the repo's STL is not shipped; the images are
-listing material, not package content, so Terms of Service 1.2 does not apply to them).
+From `docs/images/`, in this order: `benchy_hero.jpg` (featured, 16:9), `hero_plate.jpg`,
+`hero_vases.jpg`, `filaments.jpg`, `details.jpg`, `own_materials.jpg`.
 
 ## Upload notes for the reviewer
 
-Put in the version's *Notes* field:
+Version *Notes* field:
 
 ```text
 SliceField slices meshes and renders the result as a node material. Things a reviewer might
@@ -145,14 +116,3 @@ want explained:
 - A .blend saved with SliceField carries its settings, a shared node group and (by default)
   packed field textures; this is stated in the description.
 ```
-
-## Checklist for the manual upload
-
-Done by hand in the web form, after the release PR is merged and the build has attached the
-zips, and after the fresh-profile install check in #61 has passed. The text above assumes the
-changes of #53 to #57 (manifest, no `sys.path` change, no threads, disable cleanup, markers):
-
-1. Sign in at extensions.blender.org and open *Upload Extension*.
-2. Upload one zip, then add the other platforms to the same version.
-3. Paste the description, add the images in the order above, paste the upload notes.
-4. When the listing is approved, link it from the README *Install* section.
