@@ -613,15 +613,22 @@ _pbr.name = "Renamed PBR"
 _user = bpy.data.materials.new("Cyl PBR")                                # the user's own material
 if _user.node_tree is None: _user.use_nodes = True                       # 4.2; 5.x has a tree
 _unodes = len(_user.node_tree.nodes)
-assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] == "Cyl"
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
 assert _user.name == "Cyl PBR" and len(_user.node_tree.nodes) == _unodes and "fdm_sf_pbr" not in _user
 bpy.data.materials.remove(_user)
 _pbr.name = "Cyl PBR"
 del _pbr["fdm_sf_pbr"]                                                   # a file from 0.4.0
-assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] == "Cyl"
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
 cyl.name = "Cyl2"; _pbr.name = "Cyl2 PBR"                               # object and material renamed together
-assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] == "Cyl2"
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
+_pbr.name = "Finished plastic"; cyl.name = "Part"                         # renamed apart, the name reused
+_other = bpy.data.objects.new("Cyl", bpy.data.meshes.new("other"))
+_pn = len(_pbr.node_tree.nodes)
+_om = bake.pbr_material(_other, {}, bake.BAKE_UV)
+assert _om is not _pbr and _om["fdm_sf_pbr"] is _other and len(_pbr.node_tree.nodes) == _pn
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr
+bpy.data.materials.remove(_om); bpy.data.objects.remove(_other)
 cyl.name = "Cyl"; _pbr.name = "Cyl PBR"
-assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] == "Cyl"
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()
