@@ -48,26 +48,23 @@ class TestBuildFields:
         assert (core.build_fields(P, tri, h=0.12)[0]["nl"]
                 > core.build_fields(P, tri, h=0.2)[0]["nl"])
 
-    def test_runs_on_a_thread_without_bpy(self, core, monkeypatch):
-        """SliceJob runs build_fields on a worker thread; bpy is not thread-safe, so it
-        must stay out of reach (the extensions review asks about threading)."""
-        import sys
-        import threading
-        monkeypatch.setitem(sys.modules, "bpy", None)  # `import bpy` raises ImportError
+    def test_steps_match_build_fields(self, core, monkeypatch):
+        """The add-on runs fields_steps between UI events: small steps, rising progress
+        ending at 1, and the same fields however a layer's blocks are split."""
         P, tri = two_boxes()
-        out, ticks = [], []
-
-        def work():
+        want = core.build_fields(P, tri, h=0.2, seam="REAR")
+        monkeypatch.setattr(core, "FIELD_CHUNK", 1)
+        steps, fs = core.fields_steps(P, tri, h=0.2, seam="REAR"), []
+        while True:
             try:
-                out.append(core.build_fields(P, tri, h=0.2, progress=ticks.append))
-            except BaseException as e:
-                out.append(e)
-
-        t = threading.Thread(target=work)
-        t.start()
-        t.join()
-        assert not isinstance(out[0], BaseException), out[0]
-        assert ticks
+                fs.append(next(steps))
+            except StopIteration as done:
+                got = done.value
+                break
+        assert len(fs) > got[0]["nl"] and fs == sorted(fs) and fs[-1] == pytest.approx(1)
+        assert got[0] == want[0]
+        for a, b in zip(got[1:], want[1:]):
+            np.testing.assert_array_equal(a, b)
 
 
 @pytest.fixture(scope="module")

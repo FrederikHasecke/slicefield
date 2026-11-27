@@ -248,10 +248,11 @@ def layer_seams(loops, mode, prev, rng):
     return np.array(out, float).reshape(-1, 2)
 
 
-def build_seams(V, lay, mode=SEAM, progress=None):
+def seam_steps(V, lay, mode=SEAM, f0=0.0):
     """Seam texture, same layout as the index: per (layer, block) the offsets from the
     block centre of the (up to) two seams nearest it within SEAM_R of the block, as RGBA
-    (x1, y1, x2, y2) mm; SEAM_NONE where there is none."""
+    (x1, y1, x2, y2) mm; SEAM_NONE where there is none. A generator: yields the progress
+    (f0..1) after each layer and returns the texture."""
     h, nl, lx, nbx, nby = lay["h"], lay["nl"], lay["lx"], lay["nbx"], lay["nby"]
     bs = BLOCK * lay["texel"]
     img = np.full((lay["ih"], lay["iw"], 4), SEAM_NONE, np.float32)
@@ -279,8 +280,7 @@ def build_seams(V, lay, mode=SEAM, progress=None):
             off = np.array(ps) - c
             off = off[np.argsort(np.hypot(off[:, 0], off[:, 1]))[:2]]
             img[(j // lx) * nby + by, (j % lx) * nbx + bx, :off.size] = off.ravel()
-        if progress:
-            progress((j + 1) / nl)
+        yield f0 + (1 - f0) * (j + 1) / nl
     return img
 
 
@@ -301,7 +301,26 @@ def seam_lookup(lay, seam, j, x, y):
 def build_fields(P, tri, h=LAYER_H, texel=TEXEL, seam=SEAM, progress=None):
     """P: (v,3) print-mm vertices, tri: (t,3). Returns layout dict + atlas/index/seam
     arrays (bottom-up rows, i.e. row 0 is v=0 in Blender). seam: placement, one of
-    SEAM_MODES."""
+    SEAM_MODES. progress(f) is called with f in 0..1 as it goes."""
+    steps = fields_steps(P, tri, h, texel, seam)
+    while True:
+        try:
+            f = next(steps)
+        except StopIteration as done:
+            return done.value
+        if progress:
+            progress(f)
+
+
+# Per layer and per FIELD_CHUNK blocks of a layer: the add-on runs the steps on Blender's
+# main thread between UI events (Python threads are not supported alongside Blender), so a
+# step must stay short. On the 3DBenchy a whole layer takes up to 0.5 s, 8 blocks under 50 ms.
+FIELD_CHUNK = 8
+
+
+def fields_steps(P, tri, h=LAYER_H, texel=TEXEL, seam=SEAM):
+    """build_fields as a generator: yields the progress (0..1) after each step and
+    returns build_fields' result."""
     if seam not in SEAM_MODES:
         raise ValueError(f"seam placement {seam!r}, expected one of {SEAM_MODES}")
     V = P[tri]
@@ -334,20 +353,22 @@ def build_fields(P, tri, h=LAYER_H, texel=TEXEL, seam=SEAM, progress=None):
         px = x0 + (bx[:, None, None] * BLOCK + i[None, None, :]) * texel
         py = y0 + (by[:, None, None] * BLOCK + i[None, :, None]) * texel
         px, py = np.broadcast_to(px, (len(ids), side, side)), np.broadcast_to(py, (len(ids), side, side))
-        d = np.full(px.size, CLAMP, np.float32)
-        if len(segs):
-            tree = shapely.STRtree(shapely.linestrings(segs))
-            (qi, _), dist = tree.query_nearest(
-                shapely.points(px.ravel(), py.ravel()), max_distance=CLAMP,
-                return_distance=True, all_matches=False)
-            d[qi] = dist
-        d = d.reshape(len(ids), side, side)
-        for k, s in enumerate(ids):
-            tile, ch = divmod(int(s), ATLAS_CH)
-            r, c = divmod(tile, sx_n)
-            atlas[r * side:(r + 1) * side, c * side:(c + 1) * side, ch] = d[k]
-        if progress:
-            progress((li + 1) / (len(layers) + nl))
+        tree = shapely.STRtree(shapely.linestrings(segs)) if len(segs) else None
+        for c0 in range(0, len(ids), FIELD_CHUNK):
+            cut = slice(c0, c0 + FIELD_CHUNK)
+            cx, cy = px[cut].ravel(), py[cut].ravel()
+            d = np.full(cx.size, CLAMP, np.float32)
+            if tree is not None:
+                (qi, _), dist = tree.query_nearest(
+                    shapely.points(cx, cy), max_distance=CLAMP,
+                    return_distance=True, all_matches=False)
+                d[qi] = dist
+            d = d.reshape(-1, side, side)
+            for k, s in enumerate(ids[cut]):
+                tile, ch = divmod(int(s), ATLAS_CH)
+                r, c = divmod(tile, sx_n)
+                atlas[r * side:(r + 1) * side, c * side:(c + 1) * side, ch] = d[k]
+            yield (li + min(c0 + FIELD_CHUNK, len(ids)) / len(ids)) / (len(layers) + nl)
 
     lx = int(math.ceil(nl / max(1, MAX_TEX // nby)))
     index = np.full((int(math.ceil(nl / lx)) * nby, lx * nbx), -1.0, np.float32)
@@ -360,7 +381,7 @@ def build_fields(P, tri, h=LAYER_H, texel=TEXEL, seam=SEAM, progress=None):
                iw=index.shape[1], ih=index.shape[0], aw=atlas.shape[1], ah=atlas.shape[0],
                blocks=len(slots))
     done = len(layers) / (len(layers) + nl)
-    seams = build_seams(V, lay, seam, progress and (lambda f: progress(done + (1 - done) * f)))
+    seams = yield from seam_steps(V, lay, seam, done)
     return lay, atlas, index, seams
 
 
@@ -637,7 +658,7 @@ GROUP_OUTPUTS = (
 def build_group(ng, A, b, lay, atlas_img, index_img, settings, mm_per_unit, seam_img=None):
     """Fill the shader node group ng (emptied first) with one object's look.
     A, b: object-space -> print-mm affine frozen at slice time. seam_img: the
-    build_seams texture (None: no seam).
+    seam_steps texture (None: no seam).
 
     The printed surface normal is built analytically instead of with a Bump
     node: risers face horizontally along the smooth shading normal and treads
@@ -1312,10 +1333,10 @@ def object_settings(obj):
     return settings_of(object_group(obj)) or settings_of(fdm_material(obj))
 
 
-# apply_steps is a generator so the add-on can slice without freezing Blender: the bpy
-# work runs on the calling (main) thread, and it yields (P, tri, h, texel) for
-# build_fields, which is pure numpy/shapely and can run on a worker thread. Send the
-# result back with finish_steps() to get the info dict. apply_to does it all in one go.
+# apply_steps is a generator so the add-on can slice without freezing Blender: it does
+# the bpy work and yields (P, tri, h, texel, seam) for build_fields, which the add-on
+# runs in short fields_steps between UI events. Send the result back with
+# finish_steps() to get the info dict. apply_to does it all in one go.
 def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
                 mm_per_unit=None, pack=None, seam=SEAM):
     """Slice obj and give it a slice-field material. mm_per_unit defaults to the

@@ -76,17 +76,17 @@
    devices), so the UI stays responsive and Esc only has to stop that process; the 3DBenchy at
    4096 px takes 19.7 s that way against 18.0 s in the same Blender.
 
-11. **Threads never touch `bpy`.** Blender's API is not thread-safe, so the add-on has exactly
-   two threads and neither calls it. The slice job reads the mesh on the main thread
-   (`apply_steps`), hands plain NumPy arrays to a worker that runs `core.build_fields` (NumPy and
-   shapely only; its callees import no `bpy`), and builds the material on the main thread after
-   the worker has ended; the worker's only shared state is the progress fraction and a
-   `threading.Event` for Esc. The bake reader thread only parses JSON lines from the worker
-   Blender's stdout pipe; the bake itself runs in a second Blender process. `tests/test_core.py`
-   runs `build_fields` on a thread with `bpy` blocked from importing. If a reviewer requires
-   it, `build_fields` can move to a `multiprocessing` or `subprocess` worker at the price of
-   pickling the frozen triangles and atlas (peak memory twice) and a process start; measure
-   prep time on the 3DBenchy before deciding.
+11. **No Python threads.** Blender supports them only while its main thread waits for them,
+   so slicing runs on the main thread in short steps. `core.fields_steps` is `build_fields` as a
+   generator that yields after every 8 blocks of a layer (`FIELD_CHUNK`) and every seam layer;
+   the modal operator's 10 ms timer runs steps for 50 ms per tick and hands control back to
+   Blender in between. On the 3DBenchy (225,706 triangles, unit scale 0.001, 2 threads) a step
+   takes under 50 ms except the mesh read (0.49 s, also on the main thread before) and the
+   block marking (0.3 s); Slice & Apply takes 28.6 s against 28.0 s with the former worker
+   thread, and Blender spends about 1 ms per tick on events and redraws. The bake worker
+   Blender writes its progress to a log file in its temp folder, which the bake operator's
+   timer reads, instead of a pipe with a reader thread. A `multiprocessing` worker would copy
+   the triangles in and the atlas (up to 1 GB) out, so it is not used.
 
 `self_check()` verifies the atlas packing and lookup against exact distances on a plate
 with a hole (max error 0.017 mm at the hole corner) and the layer convention under 1e-4 mm noise.

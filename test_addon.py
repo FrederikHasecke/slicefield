@@ -285,11 +285,12 @@ core.mesh_arrays = counted
 o3.data.vertices[0].co.z += 0.002; o3.data.update(); bpy.context.view_layer.update(); A._check_dirty()
 core.mesh_arrays = orig
 assert calls[0] == 1 and o3.name in A.STALE and not A._dirty, (calls, A.STALE, A._dirty)
-# the modal operator's job: fields on a worker thread, Esc, one bad object among good ones
+# the modal operator's job: fields in short steps on the main thread, Esc, one bad object
+# among good ones
 import time
 def run(job):
     t0 = time.time()
-    while not job.step(threaded=True):
+    while not job.step(budget=0.01):
         assert time.time() - t0 < 300, "slice job hangs"
         time.sleep(0.01)
     return job
@@ -298,14 +299,15 @@ assert job.done == ["Sphere"] and not job.failed and not job.cancelled, vars(job
 bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=30, location=(0, 80, 30))
 big = bpy.context.object; big.name = "Big"
 job = A.SliceJob(bpy.context, [big, o2])
-assert not job.step(threaded=True) and job.thread                  # worker started on Big
-job.cancel.set()
+assert not job.step(budget=0.0) and job.work and job.i == 0        # Big is under way
+job.cancel = True
 run(job)
 assert job.cancelled and not job.done and job.i == 1, vars(job)  # Sphere never started
 assert "fdm_sf" not in big and core.fdm_material(big) is None and core.phong_modifier(big) is None
-mat_before = core.fdm_material(o2)                           # Esc after the last tick
+mat_before = core.fdm_material(o2)              # Esc while re-slicing keeps the material
 job = A.SliceJob(bpy.context, [o2])
-job.step(threaded=True); job.thread.join(); job.cancel.set()
+assert not job.step(budget=0.0) and job.work                       # Esc mid re-slice
+job.cancel = True
 run(job)
 assert job.cancelled and not job.done and core.fdm_material(o2) is mat_before, vars(job)
 empty = bpy.data.objects.new("NoFaces", bpy.data.meshes.new("NoFaces"))
@@ -528,11 +530,13 @@ assert _op.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"} and A.BA
 assert not A.FDMSF_OT_bake_pbr.poll(_ctx), "a second bake while one runs"
 assert _op.modal(_ctx, _Ev("MOUSEMOVE")) == {"PASS_THROUGH"}
 assert _op.modal(_ctx, _Ev("A", "PRESS")) == {"RUNNING_MODAL"}      # edits wait
-_t0 = time.time()
+_t0, _seen = time.time(), set()
 while (_ret := _op.modal(_ctx, _Ev("TIMER"))) == {"RUNNING_MODAL"}:
     assert time.time() - _t0 < 300
+    _seen.add(A.BAKE_JOB.current)
     time.sleep(0.2)
 assert _ret == {"FINISHED"} and A.BAKE_JOB is None and _ctx.workspace.text is None, _op.reports
+assert any(c.startswith("Cyl: ") for c in _seen), _seen  # progress came through the log file
 assert os.path.exists(bpy.path.abspath("//modal/Cyl_basecolor.png")), _op.reports
 _op = _Op()
 assert _op.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"}
