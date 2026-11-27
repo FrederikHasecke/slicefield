@@ -509,9 +509,10 @@ job.cancel()
 assert not job.running() and not os.path.exists(job.tmp) and not os.path.exists(bpy.path.abspath("//bg2/Cyl_normal.png"))
 # the operator's modal path (invoke, TIMER until done, Esc), with a stub window manager:
 # background Blender has no window for the timer
+_removed = []
 class _WM:
     def event_timer_add(self, *a, **k): return "timer"
-    def event_timer_remove(self, t): assert t == "timer"
+    def event_timer_remove(self, t): assert t == "timer"; _removed.append(t)
     def modal_handler_add(self, op): pass
 class _WS:
     def status_text_set(self, text): self.text = text
@@ -543,5 +544,39 @@ assert _op.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"}
 _tmp = A.BAKE_JOB.tmp
 assert _op.modal(_ctx, _Ev("ESC", "PRESS")) == {"CANCELLED"} and A.BAKE_JOB is None
 assert ("WARNING", "Bake cancelled") in _op.reports and not os.path.exists(_tmp)
+# disabling the extension mid-slice and mid-bake stops the slice, kills the second Blender,
+# removes the temp copy of the .blend (and its log) and the timers, and it can be enabled again
+class _SOp(_Op): pass
+for _k in ("_job", "invoke", "modal", "cancel", "_status", "_end", "_report"):
+    setattr(_SOp, _k, A.FDMSF_OT_slice.__dict__[_k])
+for o in bpy.data.objects: o.select_set(o is big)
+bpy.context.view_layer.objects.active = big
+_sctx = type("C", (), dict(scene=scn, selected_objects=[big], active_object=big, mode="OBJECT",
+                           window=None, window_manager=_WM(), workspace=_WS(),
+                           view_layer=bpy.context.view_layer))()
+assert _SOp().invoke(_sctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"} and A.JOB
+assert _SOp().modal(_sctx, _Ev("TIMER")) == {"RUNNING_MODAL"}
+assert A.JOB.work is not None and not A.JOB.cancelled, "slice should be mid-object"
+_removed.clear()
+_bop = _Op()
+scn.fdm_sf.bake_size, scn.fdm_sf.bake_dir = "1024", "//unreg"
+assert _bop.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"}
+_bjob = A.BAKE_JOB
+_proc, _btmp, _log = _bjob.proc, _bjob.tmp, _bjob.log
+assert _bjob.running() and os.path.isdir(_btmp)
+if not bpy.app.timers.is_registered(A._check_dirty):
+    bpy.app.timers.register(A._check_dirty, first_interval=100.0)
+bpy.app.handlers.load_post.remove(A._on_load)                # a handler already gone: no error
+A.unregister()
+assert A.JOB is None and A.BAKE_JOB is None
+assert _log.closed and len(_removed) == 2, "worker log open or event timers not removed"
+assert _proc.poll() is not None, "bake subprocess left running"
+assert not os.path.exists(_btmp), "temp copy of the .blend left"
+assert not bpy.app.timers.is_registered(A._check_dirty), "timer left registered"
+assert "fdm_sf" not in big and core.fdm_material(big) is None, "cancelled slice left changes"
+assert not hasattr(bpy.types.Scene, "fdm_sf")
+assert core.phong_modifier(big) is None, "cancelled slice left a modifier"
+A.register()
+assert bpy.ops.fdm_sf.slice() == {"FINISHED"} and "fdm_sf" in big, "slice again after re-enable"
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()

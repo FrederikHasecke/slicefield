@@ -1,4 +1,5 @@
 """SliceField: N-panel (3D Viewport > Sidebar > SliceField) for the slice-field material."""
+import atexit
 import math
 import textwrap
 import time
@@ -197,6 +198,7 @@ class SliceJob:
         self.cancelled = False
         self.steps = self.work = None
         self.new_mod = False
+        self.timer = None  # (window manager, event timer) of the operator, see _stop_jobs
 
     @property
     def progress(self):
@@ -318,6 +320,7 @@ class FDMSF_OT_slice(bpy.types.Operator):
         wm = context.window_manager
         # shorter than step()'s budget, so the fields are built nearly all the time
         self._timer = wm.event_timer_add(0.01, window=context.window)
+        JOB.timer = wm, self._timer
         wm.modal_handler_add(self)
         self._status(context)
         return {"RUNNING_MODAL"}
@@ -502,6 +505,7 @@ class FDMSF_OT_bake_pbr(bpy.types.Operator):
         BAKE_JOB = job
         wm = context.window_manager
         self._timer = wm.event_timer_add(0.2, window=context.window)
+        BAKE_JOB.timer = wm, self._timer
         wm.modal_handler_add(self)
         self._status(context)
         return {"RUNNING_MODAL"}
@@ -765,17 +769,46 @@ classes = [FDMSF_Props, FDMSF_OT_slice, FDMSF_OT_filament_preset, FDMSF_OT_make_
     _settings_panel(*g, "FDMSF_PT_material", MATERIAL_SPACE) for g in GROUPS]
 
 
+def _stop_jobs():
+    """Stop a running slice and bake (second Blender, temp copy of the .blend and its log)
+    and drop their event timers. The modal operators cannot do it: disabling the extension,
+    or quitting, may never call their cancel()."""
+    global JOB, BAKE_JOB
+    job, bake_job, JOB, BAKE_JOB = JOB, BAKE_JOB, None, None
+    for j in (job, bake_job):
+        if j is not None and j.timer is not None:
+            try:
+                j.timer[0].event_timer_remove(j.timer[1])
+            except Exception:  # window already gone
+                pass
+    if job is not None:
+        job.stop()
+    if bake_job is not None:
+        bake_job.cancel()
+    if job is not None or bake_job is not None:
+        for ws in bpy.data.workspaces:
+            ws.status_text_set(None)
+
+
 def register():
     for c in classes:
         bpy.utils.register_class(c)
     bpy.types.Scene.fdm_sf = bpy.props.PointerProperty(type=FDMSF_Props)
     bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
     bpy.app.handlers.load_post.append(_on_load)
+    atexit.register(_stop_jobs)  # quitting mid-bake must not orphan the second Blender
 
 
 def unregister():
-    bpy.app.handlers.depsgraph_update_post.remove(_on_depsgraph)
-    bpy.app.handlers.load_post.remove(_on_load)
-    del bpy.types.Scene.fdm_sf
+    for handlers, h in ((bpy.app.handlers.depsgraph_update_post, _on_depsgraph),
+                        (bpy.app.handlers.load_post, _on_load)):
+        if h in handlers:
+            handlers.remove(h)
+    _stop_jobs()  # after the handlers: stopping edits the scene, which must not queue a timer
+    atexit.unregister(_stop_jobs)
+    if bpy.app.timers.is_registered(_check_dirty):
+        bpy.app.timers.unregister(_check_dirty)
+    if hasattr(bpy.types.Scene, "fdm_sf"):
+        del bpy.types.Scene.fdm_sf
     for c in reversed(classes):
         bpy.utils.unregister_class(c)
