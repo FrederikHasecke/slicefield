@@ -777,8 +777,9 @@ classes = [FDMSF_Props, FDMSF_OT_slice, FDMSF_OT_filament_preset, FDMSF_OT_make_
 
 def _stop_jobs():
     """Stop a running slice and bake (second Blender, temp copy of the .blend and its log)
-    and drop their event timers. The modal operators cannot do it: disabling the extension,
-    or quitting, may never call their cancel()."""
+    and drop their event timers. Disabling the extension may not call the modal operators'
+    cancel(), so unregister() does it here. On quit Blender calls cancel() first, and this
+    finds nothing left to stop; the atexit hook is for an exit that skips both."""
     global JOB, BAKE_JOB
     job, bake_job, JOB, BAKE_JOB = JOB, BAKE_JOB, None, None
     for j in (job, bake_job):
@@ -802,7 +803,7 @@ def register():
     bpy.types.Scene.fdm_sf = bpy.props.PointerProperty(type=FDMSF_Props)
     bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
     bpy.app.handlers.load_post.append(_on_load)
-    atexit.register(_stop_jobs)  # quitting mid-bake must not orphan the second Blender
+    atexit.register(_stop_jobs)  # an exit without cancel()/unregister() must not orphan the bake
 
 
 def unregister():
