@@ -21,8 +21,12 @@ LOCK=${SF_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/slicefield-heavy.lock}
 PYTHON=${SF_PYTHON:-python3}
 export SF_THREADS=$THREADS OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 
-capped() { flock "$LOCK" nice -n 19 ionice -c3 "$@"; }
-blender_capped() { capped blender -b --threads "$THREADS" "$@"; }
+# Blender finds this checkout's package and the vendored shapely (cp313, `tools/wheels.py vendor`)
+# through PYTHONPATH (Blender reads it only with --python-use-system-env); the add-on sets no paths.
+DEVPATH="$PWD:$PWD/.vendor${PYTHONPATH:+:$PYTHONPATH}"
+
+capped() { flock "$LOCK" env PYTHONPATH="$DEVPATH" nice -n 19 ionice -c3 "$@"; }
+blender_capped() { capped blender -b --python-use-system-env --threads "$THREADS" "$@"; }
 
 core() { nice -n 19 "$PYTHON" -m pytest -q -p no:cacheprovider; }
 fast() {
@@ -39,7 +43,7 @@ render() {
     # llvmpipe: EEVEE without a display or GPU, the same renderer CI uses
     env -u DISPLAY -u WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
         LP_NUM_THREADS="$THREADS" __EGL_VENDOR_LIBRARY_FILENAMES="${SF_EGL_VENDOR:-/usr/share/glvnd/egl_vendor.d/50_mesa.json}" \
-        flock "$LOCK" nice -n 19 ionice -c3 blender -b --threads "$THREADS" --factory-startup \
+        PYTHONPATH="$DEVPATH" flock "$LOCK" nice -n 19 ionice -c3 blender -b --python-use-system-env --threads "$THREADS" --factory-startup \
         --python-exit-code 1 --python tests/render/check_renders.py -- "$@"
 }
 
@@ -51,7 +55,7 @@ case "${1:-fast}" in
     run)
         shift
         # Blender takes --threads for everything it does, not only the render
-        if [ "$(basename "${1:-}")" = blender ]; then set -- "$1" --threads "$THREADS" "${@:2}"; fi
+        if [ "$(basename "${1:-}")" = blender ]; then set -- "$1" --python-use-system-env --threads "$THREADS" "${@:2}"; fi
         capped "$@" ;;
     *) sed -n '2,14p' "$0"; exit 2 ;;
 esac

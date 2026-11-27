@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 
@@ -494,14 +495,8 @@ class BakeJob:
         self.tmp = tempfile.mkdtemp(prefix="slicefield_bake_")
         blend = os.path.join(self.tmp, "bake.blend")
         bpy.ops.wm.save_as_mainfile(filepath=blend, copy=True)
-        here = os.path.dirname(os.path.abspath(__file__))
         code = ("import importlib, sys\n"
-                f"sys.path.insert(0, {os.path.dirname(here)!r})\n"
-                "try:\n"
-                f"    m = importlib.import_module({__package__ + '.bake'!r})\n"
-                "except ImportError:\n"
-                f"    m = importlib.import_module({os.path.basename(here) + '.bake'!r})\n"
-                "m.worker(sys.argv)\n")
+                f"importlib.import_module({__package__ + '.bake'!r}).worker(sys.argv)\n")
         job = dict(objects=[(n, self.uv[n]) for n in todo], out_dir=bpy.path.abspath(out_dir),
                    size=size, samples=samples, directx=directx, source=source, device=None)
         cycles = bpy.context.preferences.addons.get("cycles")
@@ -509,9 +504,11 @@ class BakeJob:
             p = cycles.preferences
             job["device"] = dict(type=p.compute_device_type,
                                  ids=[d.id for d in p.devices if d.use])
+        # the worker sees the same Python environment as this Blender (dev runs set PYTHONPATH)
+        env_flag = [] if sys.flags.ignore_environment else ["--python-use-system-env"]
         self.proc = subprocess.Popen(
-            [bpy.app.binary_path, "--threads", str(bpy.context.scene.render.threads), "-b", blend,
-             "--python-exit-code", "1", "--python-expr", code, "--", json.dumps(job)],
+            [bpy.app.binary_path, *env_flag, "--threads", str(bpy.context.scene.render.threads),
+             "-b", blend, "--python-exit-code", "1", "--python-expr", code, "--", json.dumps(job)],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
             text=True, bufsize=1)
         self.reader = threading.Thread(target=self._read, daemon=True)
