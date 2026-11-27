@@ -117,6 +117,13 @@ def _diag_set(self, value):
         core.setting_socket(ng, "diagnostic").default_value = float(value)
 
 
+# Newer Blenders warn when a path property without this option is set to a "//" path;
+# 4.2 has no such option.
+PATH_OPTIONS = ({"ANIMATABLE", "PATH_SUPPORTS_BLEND_RELATIVE"}
+                if "is_path_supports_blend_relative" in bpy.types.Property.bl_rna.properties
+                else {"ANIMATABLE"})
+
+
 class FDMSF_Props(bpy.types.PropertyGroup):
     units: bpy.props.EnumProperty(
         name="Model Units", default="SCENE",
@@ -159,7 +166,7 @@ class FDMSF_Props(bpy.types.PropertyGroup):
                ("ACTIVE", "Active UV Map", "Bake into the mesh's active UV map (no overlaps)")],
         description="Where the baked maps are laid out")
     bake_dir: bpy.props.StringProperty(
-        name="Folder", default="//textures/", subtype="DIR_PATH",
+        name="Folder", default="//textures/", subtype="DIR_PATH", options=PATH_OPTIONS,
         description="Folder for the PNG maps (// is the .blend's folder)")
     bake_source: bpy.props.EnumProperty(
         name="Source", default="LOOK",
