@@ -183,3 +183,58 @@ jobs:
             gh release create "$GITHUB_REF_NAME" dist/*.zip --title "$GITHUB_REF_NAME" \
               --notes-file notes.md
           fi
+
+  # The zip as a user installs it (Install from Disk), not the repo as a plain package:
+  # wheels installed by Blender, bake worker in a second Blender, read-only package dir.
+  smoke:
+    name: Install zip on Blender ${{ matrix.blender }}
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        blender: ["4.2", "5.3"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fdm_slicefield-zips
+          path: dist
+
+      - name: Resolve latest ${{ matrix.blender }} patch release
+        id: blender
+        run: |
+          series=${{ matrix.blender }}
+          file=$(curl -sSf "https://download.blender.org/release/Blender${series}/" \
+            | grep -oE "blender-${series//./\\.}\.[0-9]+-linux-x64\.tar\.xz" | sort -uV | tail -1)
+          test -n "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "url=https://download.blender.org/release/Blender${series}/$file" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: ${{ steps.blender.outputs.file }}
+
+      - name: Download Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/blender
+          curl -sSfL "${{ steps.blender.outputs.url }}" | tar xJ -C ~/blender --strip-components=1
+
+      - name: System libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 \
+            libgl1 libegl1 libsm6
+          echo "$HOME/blender" >> "$GITHUB_PATH"
+
+      - name: Install the linux-x64 zip and use it
+        run: python tools/smoke_zip.py dist/*-linux_x64.zip

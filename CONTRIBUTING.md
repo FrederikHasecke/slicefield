@@ -34,6 +34,9 @@ Build the release zips with:
 blender -b --command extension build --source-dir fdm_slicefield --output-dir dist --split-platforms
 ```
 
+CI then installs the linux-x64 zip into a clean profile and uses it; run the same on a zip you built
+(`tools/check.sh run python3 tools/smoke_zip.py dist/<linux_x64 zip>`).
+
 Commits are [Conventional Commits](https://www.conventionalcommits.org) (`feat:` minor, `fix:`
 patch, `type!:` major; `docs`, `test`, `refactor`, `ci`, `chore` do not release), and CI rejects
 other subjects on a PR. Put what a user should know in the `feat:`/`fix:` subject: only subjects reach the changelog. release-please
