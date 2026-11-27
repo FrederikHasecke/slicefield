@@ -525,6 +525,8 @@ for _k in ("_start", "_kw", "invoke", "modal", "cancel", "_status", "_end", "_re
     setattr(_Op, _k, A.FDMSF_OT_bake_pbr.__dict__[_k])
 _ctx = type("C", (), dict(scene=scn, selected_objects=[cyl], mode="OBJECT", window=None,
                           window_manager=_WM(), workspace=_WS()))()
+if "is_path_supports_blend_relative" in bpy.types.Property.bl_rna.properties:  # not in 4.2
+    assert scn.fdm_sf.bl_rna.properties["bake_dir"].is_path_supports_blend_relative
 scn.fdm_sf.bake_size, scn.fdm_sf.bake_dir = "1024", "//modal"
 _op = _Op()
 assert _op.invoke(_ctx, _Ev("LEFTMOUSE", "PRESS")) == {"RUNNING_MODAL"} and A.BAKE_JOB
