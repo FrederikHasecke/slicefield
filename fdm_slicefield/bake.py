@@ -511,6 +511,7 @@ class BakeJob:
              "-b", blend, "--python-exit-code", "1", "--python-expr", code, "--", json.dumps(job)],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
             text=True, bufsize=1)
+        # Reads the worker Blender's stdout pipe and parses JSON lines; no bpy here.
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
 

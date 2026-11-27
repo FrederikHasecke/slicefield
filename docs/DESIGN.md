@@ -76,5 +76,17 @@
    devices), so the UI stays responsive and Esc only has to stop that process; the 3DBenchy at
    4096 px takes 19.7 s that way against 18.0 s in the same Blender.
 
+11. **Threads never touch `bpy`.** Blender's API is not thread-safe, so the add-on has exactly
+   two threads and neither calls it. The slice job reads the mesh on the main thread
+   (`apply_steps`), hands plain NumPy arrays to a worker that runs `core.build_fields` (NumPy and
+   shapely only; its callees import no `bpy`), and builds the material on the main thread after
+   the worker has ended; the worker's only shared state is the progress fraction and a
+   `threading.Event` for Esc. The bake reader thread only parses JSON lines from the worker
+   Blender's stdout pipe; the bake itself runs in a second Blender process. `tests/test_core.py`
+   runs `build_fields` on a thread with `bpy` blocked from importing. If a reviewer requires
+   it, `build_fields` can move to a `multiprocessing` or `subprocess` worker at the price of
+   pickling the frozen triangles and atlas (peak memory twice) and a process start; measure
+   prep time on the 3DBenchy before deciding.
+
 `self_check()` verifies the atlas packing and lookup against exact distances on a plate
 with a hole (max error 0.017 mm at the hole corner) and the layer convention under 1e-4 mm noise.

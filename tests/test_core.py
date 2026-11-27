@@ -48,6 +48,27 @@ class TestBuildFields:
         assert (core.build_fields(P, tri, h=0.12)[0]["nl"]
                 > core.build_fields(P, tri, h=0.2)[0]["nl"])
 
+    def test_runs_on_a_thread_without_bpy(self, core, monkeypatch):
+        """SliceJob runs build_fields on a worker thread; bpy is not thread-safe, so it
+        must stay out of reach (the extensions review asks about threading)."""
+        import sys
+        import threading
+        monkeypatch.setitem(sys.modules, "bpy", None)  # `import bpy` raises ImportError
+        P, tri = two_boxes()
+        out, ticks = [], []
+
+        def work():
+            try:
+                out.append(core.build_fields(P, tri, h=0.2, progress=ticks.append))
+            except BaseException as e:
+                out.append(e)
+
+        t = threading.Thread(target=work)
+        t.start()
+        t.join()
+        assert not isinstance(out[0], BaseException), out[0]
+        assert ticks
+
 
 @pytest.fixture(scope="module")
 def fields(core):

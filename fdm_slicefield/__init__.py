@@ -268,6 +268,8 @@ class SliceJob:
                 self.i += 1
                 continue
             if threaded:
+                # No bpy on this thread (not thread-safe): it runs numpy/shapely only, on arrays
+                # read above; the material is built in _finish() after it has ended.
                 self.thread = threading.Thread(target=self._work, args=(args,), daemon=True)
                 self.thread.start()
                 return False
