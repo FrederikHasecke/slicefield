@@ -1441,7 +1441,6 @@ def apply_steps(obj, out_dir=None, h=LAYER_H, texel=TEXEL, settings=None,
                 seconds=round(time.time() - t0, 2), tris=len(tri),
                 mem_mb=field_memory_mb(atlas, index, seams))
     obj["fdm_sf"] = info
-    print(f"SLICEFIELD {obj.name}: {info}")
     return info
 
 
