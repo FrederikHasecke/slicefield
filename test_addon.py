@@ -507,6 +507,19 @@ assert _px("Cyl_basecolor", "bg", 256).shape == (256 * 256, 4)
 job = bake.BakeJob([cyl], "//bg2", 256, samples=1)
 job.cancel()
 assert not job.running() and not os.path.exists(job.tmp) and not os.path.exists(bpy.path.abspath("//bg2/Cyl_normal.png"))
+# a worker that cannot start leaves no temp copy of the .blend behind
+_tmps = lambda: {d for d in os.listdir(tempfile.gettempdir()) if d.startswith("slicefield_bake_")}
+_before, _popen = _tmps(), bake.subprocess.Popen
+def _no_worker(*a, **k): raise OSError("no worker")
+bake.subprocess.Popen = _no_worker
+try:
+    bake.BakeJob([cyl], "//bg3", 256, samples=1)
+    raise AssertionError("BakeJob started without its worker")
+except OSError:
+    pass
+finally:
+    bake.subprocess.Popen = _popen
+assert _tmps() == _before, "a failed start left its temp copy"
 # the operator's modal path (invoke, TIMER until done, Esc), with a stub window manager:
 # background Blender has no window for the timer
 _removed = []

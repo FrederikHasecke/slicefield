@@ -494,11 +494,24 @@ class BakeJob:
         if not todo:
             return
         self.tmp = tempfile.mkdtemp(prefix="slicefield_bake_")
+        try:
+            self._launch(bpy, out_dir, size, samples, directx, source)
+        except BaseException:  # saving the copy or starting the worker failed: leave nothing
+            if self.proc is not None:
+                self.proc.kill()
+                self.proc.wait()
+                self.proc = None
+            self._cleanup()
+            raise
+
+    def _launch(self, bpy, out_dir, size, samples, directx, source):
+        """Save the copy of the file into self.tmp and start the worker Blender on it."""
         blend = os.path.join(self.tmp, "bake.blend")
         bpy.ops.wm.save_as_mainfile(filepath=blend, copy=True)
         code = ("import importlib, sys\n"
                 f"importlib.import_module({__package__ + '.bake'!r}).worker(sys.argv)\n")
-        job = dict(objects=[(n, self.uv[n]) for n in todo], out_dir=bpy.path.abspath(out_dir),
+        job = dict(objects=[(n, self.uv[n]) for n in self.names],
+                   out_dir=bpy.path.abspath(out_dir),
                    size=size, samples=samples, directx=directx, source=source, device=None)
         cycles = bpy.context.preferences.addons.get("cycles")
         if cycles and cycles.preferences.compute_device_type != "NONE":
