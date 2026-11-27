@@ -46,7 +46,11 @@ def set_readonly(path, readonly):
 def drive(zip_path):
     zip_path = os.path.abspath(zip_path)
     profile = tempfile.mkdtemp(prefix="sf_smoke_")
-    env = dict(os.environ, BLENDER_USER_RESOURCES=profile, SF_SMOKE_PROFILE=profile)
+    # BLENDER_USER_CONFIG, _EXTENSIONS, ... override _RESOURCES: drop them, or the install
+    # would land in the user's own Blender
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("BLENDER_USER_", "BLENDER_SYSTEM_"))}
+    env.update(BLENDER_USER_RESOURCES=profile, SF_SMOKE_PROFILE=profile)
     pkg = os.path.join(profile, "extensions", REPO, EXT)
     try:
         blender("-c", "extension", "validate", zip_path, env=env)
