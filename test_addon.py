@@ -619,5 +619,9 @@ bpy.data.materials.remove(_user)
 _pbr.name = "Cyl PBR"
 del _pbr["fdm_sf_pbr"]                                                   # a file from 0.4.0
 assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] == "Cyl"
+cyl.name = "Cyl2"; _pbr.name = "Cyl2 PBR"                               # object and material renamed together
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] == "Cyl2"
+cyl.name = "Cyl"; _pbr.name = "Cyl PBR"
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] == "Cyl"
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()

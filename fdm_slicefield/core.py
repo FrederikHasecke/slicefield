@@ -615,12 +615,16 @@ def find_data(coll, bl_type, flag, name, value=True):
     """The add-on's own local datablock in coll, found by its custom property flag (equal
     to value) and type, not by name: a user's datablock, or a library's, may carry the
     same name. Prefers the one called name. A file saved before the flag existed is
-    accepted by name and type alone, and gets the flag."""
+    accepted by name and type alone, and gets the flag; so is one whose flag names an
+    object that no longer exists."""
     items = [d for d in coll if not d.library and d.bl_rna.identifier == bl_type]
     marked = [d for d in items if d.get(flag) == value]
     if marked:
         return min(marked, key=lambda d: (d.name != name, d.name))
-    old = next((d for d in items if d.name == name and flag not in d), None)
+    import bpy
+    # no flag yet, or one naming an owner that is gone (renamed together with its material)
+    old = next((d for d in items if d.name == name and (
+        flag not in d or isinstance(d[flag], str) and d[flag] not in bpy.data.objects)), None)
     if old is not None:
         old[flag] = value
     return old
