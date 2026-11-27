@@ -488,7 +488,7 @@ class BakeJob:
                 self.failed.append(f"{obj.name}: {e}")
         self.names = todo
         self.step, self.steps, self.current = 0, max(len(todo), 1), ""
-        self.tail, self.proc, self.log = [], None, None
+        self.tail, self.proc, self.log, self.timer = [], None, None, None
         if not todo:
             return
         self.tmp = tempfile.mkdtemp(prefix="slicefield_bake_")
