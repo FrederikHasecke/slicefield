@@ -22,7 +22,11 @@ top infill, seams and bead relief in the shader. No UVs, no remeshing, no change
 
 Runs on Blender 4.2 or newer (tested on 4.2, 5.2 and 5.3) on Windows, macOS (Intel and Apple
 Silicon) and Linux (x64 and ARM). Nothing else to install: shapely is bundled, NumPy ships with
-Blender. There is no Windows-ARM build (shapely publishes no wheel for it).
+Blender. There is no Windows-ARM build (shapely publishes no wheel for it). SliceField makes no
+network connections.
+
+The preview images and the video use the 3DBenchy by Daniel Norée and Paulo Kiefe of Creative
+Tools, public domain (CC0 1.0), from [3dbenchy.com](https://www.3dbenchy.com).
 
 ## Quick start
 
