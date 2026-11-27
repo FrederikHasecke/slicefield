@@ -578,5 +578,57 @@ assert not hasattr(bpy.types.Scene, "fdm_sf")
 assert core.phong_modifier(big) is None, "cancelled slice left a modifier"
 A.register()
 assert bpy.ops.fdm_sf.slice() == {"FINISHED"} and "fdm_sf" in big, "slice again after re-enable"
+# The add-on's data-blocks are found by marker and type, not by name: a renamed or
+# duplicated one is still found, a user's data-block of the same name is left alone, and a
+# file saved before the Phong group / PBR material carried a marker still works.
+_shared = core.find_settings_group()
+assert _shared is not None and _shared.get("fdm_sf_settings")
+_shared.name = "Renamed look"
+_user = bpy.data.node_groups.new(core.SETTINGS_GROUP, "ShaderNodeTree")   # the user's own group
+assert _user.name == core.SETTINGS_GROUP
+assert core.find_settings_group() is _shared and core.settings_group() is _shared
+_copy = _shared.copy()
+assert core.find_settings_group() in (_shared, _copy) and _copy.get("fdm_sf_settings")
+assert len(_user.interface.items_tree) == 0 and "fdm_sf_settings" not in _user
+bpy.data.node_groups.remove(_copy)
+_nsettings = len([g for g in bpy.data.node_groups if g.get("fdm_sf_settings")])
+core.settings_group()
+assert len([g for g in bpy.data.node_groups if g.get("fdm_sf_settings")]) == _nsettings
+bpy.data.node_groups.remove(_user)
+_shared.name = core.SETTINGS_GROUP
+_phong = core.phong_node_group()
+assert _phong.get("fdm_sf_phong") and core.phong_modifier(o2).node_group is _phong
+_phong.name = "Renamed phong"
+_user = bpy.data.node_groups.new(core.PHONG_GROUP, "ShaderNodeTree")   # same name, wrong type
+assert core.phong_node_group() is _phong and core.phong_modifier(o2).node_group is _phong
+assert core.find_data(bpy.data.node_groups, "GeometryNodeTree", "fdm_sf_unset", core.PHONG_GROUP) is None
+assert "fdm_sf_unset" not in _user and len(_user.nodes) == 0
+bpy.data.node_groups.remove(_user)
+_phong.name = core.PHONG_GROUP
+del _phong["fdm_sf_phong"]                                             # a file from 0.4.0
+assert core.phong_modifier(o2).node_group is _phong and _phong["fdm_sf_phong"]
+del _phong["fdm_sf_phong"]
+assert core.phong_node_group() is _phong and _phong["fdm_sf_phong"]
+_pbr.name = "Renamed PBR"
+_user = bpy.data.materials.new("Cyl PBR")                                # the user's own material
+if _user.node_tree is None: _user.use_nodes = True                       # 4.2; 5.x has a tree
+_unodes = len(_user.node_tree.nodes)
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
+assert _user.name == "Cyl PBR" and len(_user.node_tree.nodes) == _unodes and "fdm_sf_pbr" not in _user
+bpy.data.materials.remove(_user)
+_pbr.name = "Cyl PBR"
+del _pbr["fdm_sf_pbr"]                                                   # a file from 0.4.0
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
+cyl.name = "Cyl2"; _pbr.name = "Cyl2 PBR"                               # object and material renamed together
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
+_pbr.name = "Finished plastic"; cyl.name = "Part"                         # renamed apart, the name reused
+_other = bpy.data.objects.new("Cyl", bpy.data.meshes.new("other"))
+_pn = len(_pbr.node_tree.nodes)
+_om = bake.pbr_material(_other, {}, bake.BAKE_UV)
+assert _om is not _pbr and _om["fdm_sf_pbr"] is _other and len(_pbr.node_tree.nodes) == _pn
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr
+bpy.data.materials.remove(_om); bpy.data.objects.remove(_other)
+cyl.name = "Cyl"; _pbr.name = "Cyl PBR"
+assert bake.pbr_material(cyl, {}, bake.BAKE_UV) is _pbr and _pbr["fdm_sf_pbr"] is cyl
 print("ADDON-TEST OK", [ng.name for ng in bpy.data.node_groups if ng.get("fdm_sf_settings")])
 A.unregister()
