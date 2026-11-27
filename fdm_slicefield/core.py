@@ -1004,8 +1004,8 @@ def write_exr(path, arr, half):
     spec = oiio.ImageSpec(a.shape[1], a.shape[0], a.shape[2], oiio.HALF if half else oiio.FLOAT)
     spec.attribute("compression", "zip")
     out = oiio.ImageOutput.create(path)
-    out.open(path, spec)
-    out.write_image(a)
+    if out is None or not out.open(path, spec) or not out.write_image(a):
+        raise RuntimeError(f"could not write {path}: {oiio.geterror()}")
     out.close()
 
 

@@ -322,6 +322,13 @@ try:
     bpy.ops.fdm_sf.slice(); raise AssertionError("nothing sliced should be an error")
 except RuntimeError as e:
     assert "NoFaces" in str(e), e
+# a field EXR that cannot be written fails the slice instead of leaving no file
+_bad = os.path.join(tempfile.mkdtemp(), "missing", "x_atlas.exr")
+try:
+    core.write_exr(_bad, np.zeros((4, 4, 4), np.float32), half=True)
+    raise AssertionError("write_exr wrote nothing and raised nothing")
+except RuntimeError as e:
+    assert "could not write" in str(e) and _bad in str(e), e
 # 0.2.0 files: the FDM material sat on a mesh shared by linked duplicates. Migrating or
 # removing one duplicate must not change what the others show.
 bpy.ops.mesh.primitive_cube_add(size=10, location=(0, -40, 5))
