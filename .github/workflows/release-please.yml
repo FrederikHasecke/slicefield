@@ -37,9 +37,11 @@ jobs:
 
       # The release PR is opened with the workflow token, which does not trigger the
       # pull_request run: start CI on its branch so the checks show on the PR.
+      # The PR is parsed in the shell: step env is evaluated even when `if` skips the
+      # step, and fromJSON fails on the empty output of a run without a release PR.
       - name: Run CI on the release PR
         if: ${{ steps.release.outputs.prs_created == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
-        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          PR: ${{ steps.release.outputs.pr }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$(jq -r .headBranchName <<<"$PR")"
