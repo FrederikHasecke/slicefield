@@ -23,7 +23,6 @@ PYTHONS = ("3.11", "3.13")
 PLATFORMS = {  # pip --platform tag -> wheel filename fragment
     "win_amd64": "win_amd64",
     "manylinux_2_17_x86_64": "manylinux_2_17_x86_64",
-    "manylinux_2_17_aarch64": "manylinux_2_17_aarch64",
     "macosx_11_0_arm64": "macosx_11_0_arm64",
     "macosx_10_9_x86_64": "macosx_10_9_x86_64",
 }
@@ -31,7 +30,6 @@ PLATFORMS = {  # pip --platform tag -> wheel filename fragment
 SKIP = {("3.13", "macosx_10_9_x86_64")}
 HOST = {
     ("Linux", "x86_64"): "manylinux_2_17_x86_64",
-    ("Linux", "aarch64"): "manylinux_2_17_aarch64",
     ("Darwin", "arm64"): "macosx_11_0_arm64",
     ("Darwin", "x86_64"): "macosx_10_9_x86_64",
     ("Windows", "AMD64"): "win_amd64",
