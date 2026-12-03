@@ -30,41 +30,15 @@ jobs:
             echo "Not Conventional Commits (type(scope): subject):"; echo "$bad"; exit 1
           fi
 
-  pytest:
-    name: pytest (field maths, no Blender)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Install dependencies
-        run: pip install numpy shapely pytest
-
-      - name: Run tests
-        run: pytest
-
   test:
     name: Blender ${{ matrix.blender }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - blender: "4.2"   # oldest supported (blender_version_min), Python 3.11
-            python: "3.11"
-          - blender: "5.2"   # current LTS, Python 3.13
-            python: "3.13"
-          - blender: "5.3"   # latest release, Python 3.13
-            python: "3.13"
+        blender: ["4.2", "5.2", "5.3"]  # oldest supported, current LTS, latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
 
       - name: Resolve latest ${{ matrix.blender }} patch release
         id: blender
@@ -74,46 +48,27 @@ jobs:
             | grep -oE "blender-${series//./\\.}\.[0-9]+-linux-x64\.tar\.xz" | sort -uV | tail -1)
           test -n "$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
-          echo "url=https://download.blender.org/release/Blender${series}/$file" >> "$GITHUB_OUTPUT"
 
       - name: Cache Blender
-        id: cache
         uses: actions/cache@v4
         with:
           path: ~/blender
           key: ${{ steps.blender.outputs.file }}
 
-      - name: Download Blender
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/blender
-          curl -sSfL "${{ steps.blender.outputs.url }}" | tar xJ -C ~/blender --strip-components=1
-
-      - name: System libraries
+      - name: Blender ${{ matrix.blender }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 \
             libgl1 libegl1 libsm6
+          tools/ci_blender.sh ${{ matrix.blender }} ~/blender
           echo "$HOME/blender" >> "$GITHUB_PATH"
 
-      - name: Fetch and vendor shapely
-        run: |
-          python tools/wheels.py download
-          git diff --exit-code fdm_slicefield/blender_manifest.toml  # manifest wheel list is current
-          python tools/wheels.py vendor --python ${{ matrix.python }}
+      - name: Library test
+        run: blender -b --factory-startup --python-exit-code 1 --python tests/test_library.py
 
-      - name: Validate manifest
-        run: blender --command extension validate fdm_slicefield
-
-      - name: Field self-check
-        env:  # the package and the vendored shapely; the add-on adds no paths itself
-          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/.vendor
-        run: blender -b --python-use-system-env --factory-startup --python-exit-code 1 --python tools/slicefield.py -- --check
-
-      - name: Add-on test
-        env:
-          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/.vendor
-        run: blender -b --python-use-system-env --factory-startup --python-exit-code 1 --python test_addon.py
+      - name: Validate the extension manifest
+        if: matrix.blender == '5.3'  # asset-library extensions need 5.3
+        run: blender --command extension validate extension
 
       # References exist for one Blender version only: renders differ between releases.
       - name: Render regression check
@@ -129,49 +84,49 @@ jobs:
           name: render-check
           path: out/render_check/renders
 
-  build:
-    name: Build extension zips
+  library:
+    name: Build the asset library
     needs: test
     runs-on: ubuntu-latest
     permissions:
-      contents: write  # create the release on tags
+      contents: write  # attach to the release on tags
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Download Blender 5.2
+      - name: Blender 4.2 (builds the file, so every supported Blender opens it) and 5.3
         run: |
-          file=$(curl -sSf https://download.blender.org/release/Blender5.2/ \
-            | grep -oE 'blender-5\.2\.[0-9]+-linux-x64\.tar\.xz' | sort -uV | tail -1)
-          mkdir -p ~/blender
-          curl -sSfL "https://download.blender.org/release/Blender5.2/$file" \
-            | tar xJ -C ~/blender --strip-components=1
           sudo apt-get update -q
           sudo apt-get install -yq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 \
             libgl1 libegl1 libsm6
-          echo "$HOME/blender" >> "$GITHUB_PATH"
+          tools/ci_blender.sh 4.2 ~/blender-4.2
+          tools/ci_blender.sh 5.3 ~/blender-5.3
 
-      - name: Check tag matches manifest version
+      - name: Check tag matches the extension version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          version=$(sed -nE 's/^version = "(.*)"/\1/p' fdm_slicefield/blender_manifest.toml)
+          version=$(sed -nE 's/^version = "(.*)"/\1/p' extension/blender_manifest.toml)
           test "v$version" = "$GITHUB_REF_NAME" || {
-            echo "tag $GITHUB_REF_NAME does not match manifest version $version"; exit 1; }
+            echo "tag $GITHUB_REF_NAME does not match extension version $version"; exit 1; }
 
       - name: Build
         run: |
-          python tools/wheels.py download
-          mkdir -p dist
-          blender -b --command extension build --source-dir fdm_slicefield --output-dir dist \
-            --split-platforms
+          version=$(sed -nE 's/^version = "(.*)"/\1/p' extension/blender_manifest.toml)
+          ~/blender-4.2/blender -b --factory-startup --python-exit-code 1 \
+            --python tools/build_library.py -- --out dist/SliceField
+          cp library/LICENSE dist/SliceField/
+          (cd dist && zip -qr "slicefield-library-$version.zip" SliceField)
+          ~/blender-5.3/blender --command extension build --source-dir extension --output-dir dist
+          python3 tools/publish_library.py dist/SliceField site --blender ~/blender-5.3/blender
 
       - uses: actions/upload-artifact@v4
         with:
-          name: fdm_slicefield-zips
+          name: slicefield-library
           path: dist/*.zip
+
+      - uses: actions/upload-pages-artifact@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          path: site
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -188,57 +143,18 @@ jobs:
               --notes-file notes.md
           fi
 
-  # The zip as a user installs it (Install from Disk), not the repo as a plain package:
-  # wheels installed by Blender, bake worker in a second Blender, read-only package dir.
-  smoke:
-    name: Install zip on Blender ${{ matrix.blender }}
-    needs: build
+  # The remote asset library (Blender 5.2+) that the extension points at.
+  pages:
+    name: Publish the remote library
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: library
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        blender: ["4.2", "5.3"]
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}library/
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: fdm_slicefield-zips
-          path: dist
-
-      - name: Resolve latest ${{ matrix.blender }} patch release
-        id: blender
-        run: |
-          series=${{ matrix.blender }}
-          file=$(curl -sSf "https://download.blender.org/release/Blender${series}/" \
-            | grep -oE "blender-${series//./\\.}\.[0-9]+-linux-x64\.tar\.xz" | sort -uV | tail -1)
-          test -n "$file"
-          echo "file=$file" >> "$GITHUB_OUTPUT"
-          echo "url=https://download.blender.org/release/Blender${series}/$file" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Blender
-        id: cache
-        uses: actions/cache@v4
-        with:
-          path: ~/blender
-          key: ${{ steps.blender.outputs.file }}
-
-      - name: Download Blender
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/blender
-          curl -sSfL "${{ steps.blender.outputs.url }}" | tar xJ -C ~/blender --strip-components=1
-
-      - name: System libraries
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 \
-            libgl1 libegl1 libsm6
-          echo "$HOME/blender" >> "$GITHUB_PATH"
-
-      - name: Install the linux-x64 zip and use it
-        run: python tools/smoke_zip.py dist/*-linux_x64.zip
+      - id: deploy
+        uses: actions/deploy-pages@v4

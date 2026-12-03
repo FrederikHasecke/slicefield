@@ -1,12 +1,12 @@
-"""Render regression check: a fixed scene, sliced and rendered small on the CPU, compared
-with stored reference images.
+"""Render regression check: a fixed scene with the SliceField asset, rendered small on the
+CPU, compared with stored reference images.
 
     blender -b --factory-startup --python-exit-code 1 --python tests/render/check_renders.py -- \
         [--update] [--engines cycles,eevee] [--only NAME,...] [--out DIR]
 
-Builds its own scene (a plate with a hole, a smooth sphere, a 120 mm plate with more
-than 2048 field blocks), slices it and renders a product and a macro view of each
-object with Cycles and EEVEE, plus a Diagnostic View macro. Renders go to
+Builds the library and its own scene (a plate with a hole, a smooth sphere, a 120 mm plate
+whose flat faces are split the most), drops the SliceField modifier (PLA) on each object and
+renders a product and a macro view of each with Cycles and EEVEE, plus a Diagnostic View macro. Renders go to
 DIR/renders (default DIR: ./out/render_check), with a diff image for each failure.
 References live in tests/render/ref/<Blender major.minor>/; --update rewrites them
 from this run.
@@ -25,7 +25,7 @@ from mathutils import Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
-from fdm_slicefield import core  # noqa: E402
+from slicefield import library  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 arg = lambda k, d: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
@@ -50,7 +50,7 @@ BAD_DIFF = 0.1
 def build_scene():
     bpy.ops.wm.read_homefile(use_empty=True)
     sc = bpy.context.scene
-    sc.unit_settings.system = "METRIC"
+    sc.unit_settings.system, sc.unit_settings.scale_length = "METRIC", 0.001  # 1 unit = 1 mm
 
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 2), scale=(30, 24, 4))
     plate = bpy.context.object
@@ -170,12 +170,12 @@ def write_diff(path, d):
 
 
 def main():
+    path = library.build(os.path.join(os.path.dirname(OUT), "library"))
     sc, cam = build_scene()
     objs = [sc.objects[n] for n in SHOTS]
     for o in objs:
-        info = core.apply_to(o, h=0.2, mm_per_unit=1.0)
-        print(f"RENDER-CHECK sliced {o.name}: {info['blocks']} blocks, {info['seconds']} s")
-    diag = core.setting_socket(core.settings_group(), "diagnostic")
+        _, mat = library.apply(o, path)
+    diag = library.look_of(mat).inputs["Diagnostic View"]
     os.makedirs(OUT, exist_ok=True)
     if UPDATE:
         os.makedirs(REF, exist_ok=True)

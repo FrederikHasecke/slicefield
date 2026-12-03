@@ -29,7 +29,7 @@ jobs:
 
       # A tag pushed with the workflow token does not trigger CI, so start the
       # build (zips attached to the release) on the new tag explicitly.
-      - name: Build and attach the extension zips
+      - name: Build and attach the asset library and extension zips
         if: ${{ steps.release.outputs.release_created }}
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest a print look or capability the add-on should render
+description: Suggest a print look or capability SliceField should render
 labels: ["enhancement"]
 body:
   - type: textarea

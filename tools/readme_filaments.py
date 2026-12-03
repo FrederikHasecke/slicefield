@@ -1,4 +1,4 @@
-"""The README filament gallery (docs/images/filaments.jpg): one sliced Suzanne per preset,
+"""The README filament gallery (docs/images/filaments.jpg): one Suzanne per filament material,
 plus macros of the filled filaments. Render the tiles on the GPU, then compose the sheet
 (needs Pillow):
 
@@ -52,7 +52,7 @@ import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 sys.path.insert(0, REPO)
-from fdm_slicefield import core  # noqa: E402
+from slicefield import library  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 arg = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
@@ -154,17 +154,16 @@ def suzanne():
     return ob
 
 
+LIB = None
+
+
 def slice_part(ob, key, col):
-    vals = dict(core.FILAMENT_PRESETS[key])
-    preset_col = vals.pop("color", None)
-    ng = core.settings_group().copy()
-    ng.name = "S_" + key
-    ng["fdm_sf_settings"] = True
-    for k, v in vals.items():
-        core.setting_socket(ng, k).default_value = v
-    if col or preset_col:
-        core.setting_socket(ng, "color").default_value = srgb(col) if col else preset_col
-    core.apply_to(ob, os.path.join(OUT, "fields"), h=0.2, settings=ng, seam="ALIGNED")
+    """Drop the SliceField asset on ob with the filament material, colour overridden."""
+    global LIB
+    LIB = LIB or library.build_external(os.path.join(OUT, "library"))
+    _, mat = library.apply(ob, LIB, dict((k, t) for k, _, t in SPECS)[key])
+    if col:
+        library.look_of(mat).inputs["Color"].default_value = srgb(col)
 
 
 def render(name, aspect=0.75):

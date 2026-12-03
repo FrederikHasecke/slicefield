@@ -1,0 +1,18 @@
+# Asset-library extension (Blender 5.3+): installing it adds the SliceField remote asset
+# library, hosted on GitHub Pages, to Preferences > File Paths > Asset Libraries. Nothing
+# else: no Python. Build: blender --command extension build --source-dir extension
+schema_version = "1.0.0"
+
+id = "slicefield"
+version = "0.4.0"
+name = "SliceField"
+tagline = "FDM 3D-print look: layer lines, perimeters, infill, seams"
+maintainer = "Frederik Hasecke"
+website = "https://github.com/FrederikHasecke/slicefield"
+type = "asset-library"
+blender_version_min = "5.3.0"
+license = ["SPDX:CC0-1.0"]
+tags = ["Material"]
+
+[asset_library]
+remote_url = "https://frederikhasecke.github.io/slicefield/library/"

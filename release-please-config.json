@@ -11,7 +11,7 @@
       "extra-files": [
         {
           "type": "toml",
-          "path": "fdm_slicefield/blender_manifest.toml",
+          "path": "extension/blender_manifest.toml",
           "jsonpath": "$.version"
         }
       ],

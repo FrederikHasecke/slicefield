@@ -1,32 +1,33 @@
-"""Render product + macro views of each mesh in a scene with the slice-field material.
+"""Render product + macro views of each mesh in a scene with the SliceField asset (PLA).
 
     blender -b scene.blend --python tools/render_tests.py -- \
         [--objects A,B] [--samples 128] [--res 1000] [--macro "0.5,0.5;0.4,0.65"] \
         [--macro-dist 0.016] [--diagnostic] [--cpu] [--threads N] [--out DIR]
 --cpu skips the GPU (the default uses the first GPU backend that works). Render threads
 default to $SF_THREADS, else 2.
-Meshes must be in print orientation (+Z = build direction, real size). Renders and
-fields_report.json go to DIR/renders, field EXRs to DIR/fields (default DIR: ./out).
+Meshes stand on the bed (world Z 0, +Z = build direction) at real size in the scene's units.
+Renders and apply_report.json go to DIR/renders, the built library to DIR/library
+(default DIR: ./out).
 The source scene is opened read-only (never saved).
 """
 import json
 import math
 import os
 import sys
+import time
 
 import bpy
 from mathutils import Vector
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import slicefield  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from slicefield import library  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 arg = lambda k, d: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
 ROOT = os.path.abspath(arg("--out", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "out")))
 OUT = os.path.join(ROOT, "renders")
-FIELDS = os.path.join(ROOT, "fields")
 os.makedirs(OUT, exist_ok=True)
-os.makedirs(FIELDS, exist_ok=True)
+LIB = library.build_external(os.path.join(ROOT, "library"))
 
 sc = bpy.context.scene
 meshes = [o for o in sc.objects if o.type == "MESH"]
@@ -73,9 +74,11 @@ for name in names:
     obj = bpy.data.objects[name]
     for o in meshes:
         o.hide_render = o is not obj
-    lay = slicefield.apply_to(obj, FIELDS)
-    slicefield.setting_socket(slicefield.settings_group(), "diagnostic").default_value = float(diag)
-    report[name] = lay
+    t0 = time.time()
+    _, mat = library.apply(obj, LIB)
+    library.look_of(mat).inputs["Diagnostic View"].default_value = float(diag)
+    bpy.context.view_layer.update()
+    report[name] = {"apply_s": round(time.time() - t0, 2)}
     corners = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
     center = sum(corners, Vector()) / 8
     radius = max((c - center).length for c in corners)
@@ -104,5 +107,5 @@ for name in names:
         aim(center + view * radius / math.sin(fov / 2) * 1.05, center)
         bpy.context.view_layer.update()
 
-with open(os.path.join(OUT, "fields_report.json"), "w") as f:
+with open(os.path.join(OUT, "apply_report.json"), "w") as f:
     json.dump(report, f, indent=1)

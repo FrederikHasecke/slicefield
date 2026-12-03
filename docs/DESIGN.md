@@ -1,8 +1,12 @@
 # Design notes
 
+SliceField is a node setup: the *SliceField* Geometry Nodes modifier prepares the mesh, the
+*SliceField Look* shader group renders it. `slicefield/` builds both with Python inside Blender
+and saves them as `SliceField.blend`; nothing of that Python runs for users.
+
 ## The model
 
-1. **Staircase is analytic.** Only frozen print-Z and the normal are needed. For
+1. **Staircase is analytic.** Only the height and the normal are needed. For
    `a = |n_z|`, a mesh crossing a layer period of height `h` is the riser for a fraction `r = 1 - a²`
    and the tread for the rest. The shading normal is built directly: risers face horizontally along the smooth
    normal, treads face straight up/down, each tilted by its bead cross-section. The normal is
@@ -11,83 +15,69 @@
    `floor(z/h)` (riser) and `floor(z/h ∓ 0.5)` (tread). With `Z_EPS = 0.02 mm`, CAD heights
    in multiples of 0.05 mm sit ≥0.1 layer from any boundary, which avoids layer-parity
    flicker on flat CAD faces.
-2. **Contours come from slicing, without stitching.** Treads need the distance to their
-   layer's slice contour (perimeter bands vs skin). A nearest-segment query does not
-   need connected loops, so the raw triangle/plane segments go straight into a shapely
-   STRtree, which also handles touching or degenerate contours.
-3. **Sparse per-layer atlas.** The distances are stored in 32×32 blocks at 0.08 mm, only
-   where up- or down-facing triangles (`|n_z| ≥ 0.55`) can show a tread for that
-   layer. An index EXR maps (layer, block) to an atlas slot. Blender holds every float
-   image as RGBA float32, so slot `s` is stored in channel `s % 4` of tile `s // 4`
-   (`CHANNEL_PACKED` alpha); the tiles form a
-   near-square texture. The index stays full precision on the GPU (half floats are exact
-   only up to 2048). The shader reads the index, then 4 nearest-texel
-   atlas taps (manual bilinear + gradient for the perimeter direction),
-   and falls back to the analytic slope distance `τ·h·a/√r` where no block exists.
-   Bead patterns (perimeter iso-bands at Prusa spacing `w − h(1−π/4)`, 45°/135° skin
-   alternating per layer) are generated per pixel from that smooth field.
-4. **Variation:** per-layer wall relief (flow banding) and per-road tread relief come
+2. **Frame and units.** Everything is in world space: the bed is world Z = 0, the build
+   direction world +Z, so a part prints the way it stands in the scene. Millimetres come from
+   the active scene's unit scale through a driver on a Value node, in the look group and in the
+   modifier: a Context Property variable (*Active Scene*) in an *Averaged Value* driver, so no
+   Python runs and the driver still works after the asset is appended into another file.
+3. **Outlines of flat tops come from the modifier.** A tread needs the distance to its layer's
+   outline (perimeter bands vs infill). On a flat face (`|n_z| > 0.99999`) that outline is the
+   face's own convex edges: the modifier takes the edges of flat faces that turn convex by more
+   than 8° (or are open), so the foot of a boss on a top face, a concave edge, is not one, as in
+   a slicer. It splits each flat triangle 4^k ways, k from its longest edge, until edges are
+   below 3 mm, and stores on every flat face the outline edges nearest its centre and its three
+   corners (four segments, 8 face attributes). The nearest-edge search stretches Z by 10⁴, so
+   only outlines of the face's own height compete. The shader takes the nearest of the four in
+   XY per pixel and ignores a segment more than h/2 above or below the pixel's unsmoothed
+   height (Phong lowers smooth-shaded rims). The modifier marks the outline edges sharp:
+   splitting adds rim vertices that only the flat side has, and on a smooth-shaded mesh their
+   normals would alternate with the shared ones (a sawtooth along the rim). Against an exact
+   slice of a plate with a hole and a boss, perimeter and infill fall on the same side on 99.9 %
+   of the flat area (`tests/test_library.py`).
+4. **Slopes use the slope.** Off flat faces the tread is a band between two risers, `h·a/√r`
+   wide, and the distance to its outline is `τ·h·a/√r` (τ: position across the band). This is
+   exact on a straight slope; on near-flat curved tops, where the band is wide and the slope
+   changes across it, the infill can show oval patches in close-ups.
+   Bead patterns (perimeter iso-bands at Prusa spacing `w − h(1−π/4)`, 45°/135° infill
+   alternating per layer) are generated per pixel from that distance.
+5. **Variation:** per-layer wall relief (flow banding) and per-road tread relief come
    from white noise keyed on layer and road index. Bed contact
    (`j=0`, facing down) is flat. Elevated undersides get deeper, rounder "bridge" roads.
-5. **Seam:** every layer is sliced once more, the raw segments are joined into loops
-   (endpoints rounded to 1e-5 mm, `line_merge`), and each loop gets one seam point (rear,
-   aligned to the layer below, or random). A seam texture with the index's layout holds,
-   per (layer, block), the offsets of the two seams nearest the block (RGBA half, channel
-   packed). Risers read it with one tap at `j_riser` and tilt their normal along the wall
-   by the slope of a bump `H(1 − ρ²/R²)²` (R = 0.3 mm, H = 0.04 mm × 0.5–1.5 per layer),
-   and round their bead by the same weight.
-6. **Filler (carbon fibre, wood):** four cheap terms, each `amount × pattern` so amount 0
+6. **Seam:** the modifier stores the part's bounding-box centre; the seam of each layer sits
+   where the wall crosses the ray from there at angle φ (+Y, the back; or a white-noise angle
+   per layer with Random Seam) and faces along it, so the ray leaving a loop marks one seam per
+   loop it crosses. A loop the ray misses gets none. Walls within R of the seam tilt their
+   normal along the wall by the slope of a bump `H(1 − ρ²/R²)²` (R = 0.3 mm, H = 0.04 mm ×
+   0.5–1.5 per layer, × Seam) and round their bead by the same weight.
+7. **Filler (carbon fibre, wood):** four cheap terms, each `amount × pattern` so amount 0
    folds away in Cycles and plain filaments cost nothing. Particles: 3D Voronoi in print mm
    (cell = Particle Size), a disc per cell with a random tone; a fixed share of them glint
    (low roughness, random normal tilt). Fibre streaks: white noise keyed on (bead, line
    across the bead at 0.03 mm pitch), so it is constant along the extrusion; it tints the
    colour and roughness and tilts the bead normal. Tone variation: 3D Noise (4 mm) sampled on the bead centreline and offset per layer and
    road, so it changes only along the extrusion, never across it.
-7. **Reflection guard:** a tread's normal is straight up, so on a slope its mirror ray can dip
+8. **Reflection guard:** a tread's normal is straight up, so on a slope its mirror ray can dip
    below the surface. Cycles then bends the normal per facet of the render mesh (zigzag
    highlights on coarse smooth meshes). The shader does the same against the smooth surface
    normal: `w = smoothstep(1 − R·n_s / 0.25)`, normal = normalize(mix(n, n_s, w)), with
    `R = 2(n·V)n − V`. It depends on the smooth normal only, so coarse and dense meshes match.
-8. **Smooth shading:** the shader and the slicer both use the Phong-tessellated surface
-   (shape factor 0.75; per-corner data from the *FDM Phong* Geometry Nodes modifier), so
-   layer lines and outlines on low-poly smooth meshes come out round. Phong tessellation is
-   only C0, so on very coarse meshes layer lines can kink slightly at triangle edges, and the
-   silhouette stays polygonal.
-9. **Look group:** the whole graph lives in one shader node group per object
-   (`FDM_SliceField_<object>`), which nests the shared settings group and outputs the full
-   shader, base colour, roughness, the final world-space normal and the classification masks.
-   The SliceField material is only that group and a Material Output. Slicing again clears and
-   refills the group's nodes but keeps its output sockets, so links to it in the SliceField
-   material or in user materials survive. A Shift+D copy shares the group until it is sliced
-   itself; then it gets its own group and a copy of the material. Blender flattens groups at
-   compile time and drops unused outputs, so the group costs nothing per pixel.
-10. **PBR bake:** Cycles has no base-colour pass, and its roughness pass counts the diffuse
-   closure as roughness 1. So colour, roughness and metallic are EMIT bakes of temporary copies
-   of the materials in which every BSDF (also inside node groups) is an Emission of that
-   property; Mix Shader factors stay, so a mix bakes as the same mix. *SliceField Look* bakes a
-   temporary material that shows only the look group. The normal is the NORMAL pass
-   (tangent space) of the materials as they are. The maps go to float images and are written
-   as 8-bit sRGB, 8-bit and 16-bit PNGs. The bake views each texel from above the surface, so
-   the reflection guard sees `V = n_s`; that normal matched renders of the look better than the
-   unguarded one (sphere macro, mean abs difference 0.032 vs 0.085). The UV map is Smart UV
-   Project with one bake margin (16 px) between islands; a tighter repack (`pack_islands`,
-   concave) costs 2–20 s for at most 17 % finer texels, so it is left out. The add-on bakes in
-   a second Blender on a saved copy of the file (`bake.BakeJob`, with this session's Cycles
-   devices), so the UI stays responsive and Esc only has to stop that process; the 3DBenchy at
-   4096 px takes 19.7 s that way against 18.0 s in the same Blender.
+9. **Smooth shading:** the shader uses the Phong-tessellated surface (shape factor 0.75;
+   per-corner `n nᵀ` and `(p·n) n` stored by the modifier on the final mesh, so Bevel,
+   Subdivision or Weighted Normal above it count), so layer lines on low-poly smooth meshes
+   come out round. Phong tessellation is only C0, so on very coarse meshes layer lines can kink
+   slightly at triangle edges, and the silhouette stays polygonal.
+10. **Look group and materials:** the whole graph is one shader group, *SliceField Look*, with
+   the settings as inputs in panels and the full shader, base colour, roughness, the final
+   world-space normal and the classification masks as outputs. Each filament material is that
+   group with the preset's values and a Material Output; the modifier assigns the material
+   picked in its Material field. Blender flattens groups at compile time and drops unused
+   outputs, so the group costs nothing per pixel.
 
-11. **No Python threads.** Blender supports them only while its main thread waits for them,
-   so slicing runs on the main thread in short steps. `core.fields_steps` is `build_fields` as a
-   generator that yields per layer while marking blocks, after every 4 blocks of a layer
-   (`FIELD_CHUNK`) and after every seam layer; the modal operator's 10 ms timer runs steps for
-   20 ms per tick and hands control back to Blender in between, redrawing only the sidebar's
-   progress bar. On the 3DBenchy (225,706 triangles, unit scale 0.001, 2 threads) a step takes
-   at most 31 ms; only the mesh read (0.49 s) blocks longer, as it did with the former worker
-   thread. Slice & Apply takes 29.0 s against 28.0 s with that thread, and a wheel zoom during
-   slicing shows after 48 ms (p50, max 77 ms; 2 ms with the thread). The bake worker Blender
-   writes its progress to a log file in its temp folder, which the bake operator's timer reads,
-   instead of a pipe with a reader thread. A `multiprocessing` worker would copy the triangles
-   in and the atlas (up to 1 GB) out, so it is not used.
+## The asset library
 
-`self_check()` verifies the atlas packing and lookup against exact distances on a plate
-with a hole (max error 0.017 mm at the hole corner) and the layer convention under 1e-4 mm noise.
+`tools/build_library.py` builds `SliceField.blend` (the modifier and the filament materials
+marked as CC0 assets, with catalogs and the thumbnails in `library/previews/`). A release builds
+it with Blender 4.2, the oldest supported, since a file saved by a newer Blender does not open
+in an older one. `tools/publish_library.py` adds the listing Blender 5.2+ reads from a static
+web server (`blender -c asset_listing generate`); CI publishes it on GitHub Pages, and the
+asset-library extension in `extension/` (Blender 5.3+) points Blender at it.

@@ -1,19 +1,14 @@
 __pycache__/
 *.pyc
 
-# build output: publish the zips as release assets instead
+# build output: CI publishes the zips as release assets and the site on GitHub Pages
 /dist/
+/site/
 
-# bundled wheels: fetched by `python3 tools/wheels.py download`
-/fdm_slicefield/wheels/*.whl
-
-# dev-checkout shapely (`python3 tools/wheels.py vendor`)
-/.vendor
-
-# script / add-on output
+# script output
 /out/
-slicefield_fields/
 *.blend1
+_asset_download_location/
 
 # leftovers from the original experiment folder
 /fields/

@@ -1,5 +1,6 @@
-"""Renders for the Benchy tutorial video: import an STL, set the scene to millimetres, slice,
-and shoot it with Cycles under HDRI lighting in several filament and lighting presets.
+"""3DBenchy renders: import an STL, set the scene to millimetres, apply the SliceField asset
+(built from this checkout) and shoot it with Cycles under HDRI lighting in several filament
+and lighting presets.
 
     tools/check.sh run blender -b --factory-startup --python tools/benchy_demo.py -- \
         --stl 3DBenchy.stl --hdri-dir DIR --shot SHOT [--res 1280] [--samples 128] \
@@ -7,8 +8,9 @@ and shoot it with Cycles under HDRI lighting in several filament and lighting pr
 
 SHOT is one of clay, reveal, presets, macro, lighting or all. Frames go to OUT/frames/SHOT/ and
 existing ones are skipped, so an interrupted run resumes. --frame N,N renders only those frames of the
-shot (and overwrites them). DIR holds studio.exr, sunset.exr and city.exr (CC0, polyhaven.com). tools/benchy_video.py
-turns the frames into the video. Render time and slice time go to OUT/timing_SHOT.json.
+shot (and overwrites them). DIR holds studio.exr, sunrise.exr, city.exr and courtyard.exr
+(Blender's bundled studio-light HDRIs in datafiles/studiolights/world, CC0 from Poly Haven). Render time and apply time go to
+OUT/timing_SHOT.json.
 """
 import json
 import math
@@ -20,8 +22,10 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import slicefield as sf  # noqa: E402
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+from slicefield import library  # noqa: E402
+from slicefield.nodes import FILAMENT_PRESETS, LABELS  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 arg = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
@@ -39,11 +43,11 @@ CLAY_N, REVEAL_N, HOLD, BLEND, MACRO_N, LIGHT_N = 72, 60, 52, 8, 96, 64
 # name, filament preset, colour override (linear RGB)
 FILAMENTS = [
     ("PLA", "PLA", (0.50, 0.015, 0.012)),
-    ("Silk PLA", "SILK_PLA", (0.72, 0.36, 0.035)),
-    ("Matte PLA", "MATTE_PLA", (0.62, 0.62, 0.58)),
-    ("Translucent PETG", "TRANSLUCENT_PETG", (0.10, 0.42, 0.85)),
-    ("Carbon Fibre", "CARBON_FIBRE", None),
-    ("Wood Fill", "WOOD_FILL", None),
+    ("Silk PLA", "Silk PLA", (0.72, 0.36, 0.035)),
+    ("Matte PLA", "Matte PLA", (0.62, 0.62, 0.58)),
+    ("Translucent PETG", "Translucent PETG", (0.10, 0.42, 0.85)),
+    ("Carbon Fibre", "Carbon Fibre", None),
+    ("Wood Fill", "Wood Fill", None),
 ]
 # name, hdri, rotation, strength, backdrop (linear). Rotation is degrees, or ("key", d): put the
 # brightest spot of the HDRI d degrees round from the camera in the middle of its lighting segment.
@@ -229,6 +233,7 @@ def build_world():
 WORLD = None
 FLOOR = None
 OBJ = None
+MAT = None  # the SliceField material the modifier assigns
 images = {}
 light_rot = {}
 
@@ -274,16 +279,16 @@ def set_camera(az, el, dist, target=TARGET, lens=70.0):
 
 
 def settings_values(preset, color):
-    vals = dict(sf.FILAMENT_PRESETS[preset])
+    vals = dict(FILAMENT_PRESETS[preset])
     if color is not None:
         vals["color"] = (*color, 1.0)
     return vals
 
 
 def apply_values(vals):
-    ng = sf.settings_group()
+    look = library.look_of(MAT)
     for k, v in vals.items():
-        sf.setting_socket(ng, k).default_value = v
+        look.inputs[LABELS[k]].default_value = v
 
 
 def lerp_values(a, b, t):
@@ -320,9 +325,9 @@ ORBIT = orbit()
 
 
 def reveal_material(obj):
-    """Wrap the sliced material: sliced below a rising cut height, clay above, a hot line on
+    """Wrap the SliceField material: printed below a rising cut height, clay above, a hot line on
     the cut (the nozzle). Returns the cut-height node."""
-    nt = obj.active_material.node_tree
+    nt = MAT.node_tree
     out = next(n for n in nt.nodes if n.bl_idname == "ShaderNodeOutputMaterial")
     sliced = out.inputs["Surface"].links[0].from_node
     clay = node(nt, "ShaderNodeBsdfPrincipled")
@@ -471,9 +476,10 @@ def main():
     if SHOT == "clay":
         return finish(timing)
     t = time.time()
-    info = sf.apply_to(OBJ)  # scene units: 1 unit = 1 mm after mm_scene()
-    timing["slice_seconds"] = round(time.time() - t, 2)
-    timing["slice_info"] = info
+    global MAT
+    _, MAT = library.apply(OBJ, library.build_external(os.path.join(OUT, "library")))
+    bpy.context.view_layer.update()  # scene units: 1 unit = 1 mm after mm_scene()
+    timing["apply_seconds"] = round(time.time() - t, 2)
     if SHOT in ("reveal", "all"):
         cut = reveal_material(OBJ)
         shoot_reveal(timing, cut)
