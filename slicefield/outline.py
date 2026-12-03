@@ -56,6 +56,12 @@ def modifier_group(material):
         feed(n.inputs[1], b)
         return n.outputs["Value" if op in ("DISTANCE", "DOT_PRODUCT", "LENGTH") else "Vector"]
 
+    def neg(v):
+        n = node("ShaderNodeVectorMath", operation="SCALE")
+        feed(n.inputs[0], v)
+        n.inputs["Scale"].default_value = -1.0
+        return n.outputs["Vector"]
+
     def on_domain(domain, dtype, v):
         n = node("GeometryNodeFieldOnDomain", domain=domain, data_type=dtype)
         feed(_in(n, "Value"), v)
@@ -81,19 +87,29 @@ def modifier_group(material):
         feed(_in(n, "Value"), v)
         return n.outputs["Geometry"]
 
-    def transform(geo, matrix):
+    def transform(geo, translation=None, rotation=None, scale=None):
+        """Transform Geometry by components (4.2 has no matrix mode)."""
         n = node("GeometryNodeTransform")
-        n.inputs["Mode"].default_value = "Matrix"
         feed(n.inputs["Geometry"], geo)
-        feed(n.inputs["Transform"], matrix)
+        for name, v in (("Translation", translation), ("Rotation", rotation), ("Scale", scale)):
+            if v is not None:
+                feed(n.inputs[name], v)
         return n.outputs[0]
 
     gi = node("NodeGroupInput")
     oi = node("GeometryNodeObjectInfo", transform_space="ORIGINAL")
     L.new(node("GeometryNodeSelfObject").outputs[0], oi.inputs["Object"])
-    W = transform(gi.outputs["Geometry"], oi.outputs["Transform"])  # world space
-    inv = node("FunctionNodeInvertMatrix")
-    feed(inv.inputs[0], oi.outputs["Transform"])
+    loc, rot, scl = oi.outputs["Location"], oi.outputs["Rotation"], oi.outputs["Scale"]
+    W = transform(gi.outputs["Geometry"], loc, rot, scl)  # world space
+
+    def to_object(geo):
+        """Back to object space: undo translation, rotation and scale, in that order."""
+        inv = node("FunctionNodeInvertRotation")
+        L.new(rot, inv.inputs[0])
+        geo = transform(geo, translation=neg(loc))
+        geo = transform(geo, rotation=inv.outputs[0])
+        return transform(geo, scale=vmath("DIVIDE", (1.0, 1.0, 1.0), scl))
+
     sv = node("ShaderNodeValue", label="Scene unit scale (driver)", name="Unit Scale")
     scale_driver(sv.outputs[0])
     split = math_("DIVIDE", SPLIT_MM * 1e-3, sv.outputs[0])  # SPLIT_MM in scene units
@@ -182,7 +198,7 @@ def modifier_group(material):
     mg = node("GeometryNodeMergeByDistance")
     feed(mg.inputs["Geometry"], geo)
     feed(mg.inputs["Distance"], math_("MULTIPLY", split, 1e-5))
-    geo = transform(mg.outputs[0], inv.outputs["Matrix"])  # back to object space
+    geo = to_object(mg.outputs[0])
 
     # Phong data on the final mesh: per corner n n^T (diagonal, off-diagonal) and (p.n) n.
     nrm = node("GeometryNodeInputNormal").outputs[0]

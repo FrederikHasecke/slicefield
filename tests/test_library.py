@@ -99,7 +99,8 @@ for kw, op in ((dict(vertices=48, radius=5, depth=10, location=(4, 0, 2)), "DIFF
     bpy.ops.object.modifier_apply(modifier=mod.name)
     bpy.data.objects.remove(cut)
 bpy.ops.object.shade_smooth()  # smooth-shaded CAD edges must not break the outline
-plate.location.x = 40.0  # anywhere on the bed: the modifier works in world space
+plate.location.x = 40.0  # anywhere on the bed, turned: the modifier works in world space
+plate.rotation_euler.z = math.radians(30)
 bpy.context.view_layer.update()
 V0, _ = world_tris(plate.data, np.array(plate.matrix_world))
 
@@ -154,7 +155,8 @@ for j in np.unique(jt):
         exact[sel] = np.minimum(d, CLAMP)
 mis = (best < BAND) != (exact < BAND)
 check(mis.mean() < 0.001, f"perimeter/infill as in an exact slice on {1 - mis.mean():.2%} of flat area")
-check(np.allclose(attr(me, "sf_center", 3)[0], (40.0, 0.0, 5.0), atol=0.01), "seam centre = bbox centre")
+check(np.allclose(attr(me, "sf_center", 3)[0], (V0.min((0, 1)) + V0.max((0, 1))) / 2, atol=0.01),
+      "seam centre = world bounding-box centre")
 ev.to_mesh_clear()
 
 # --- the look group's outputs work in a user's own material ------------------------------
