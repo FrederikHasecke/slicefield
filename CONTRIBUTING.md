@@ -108,12 +108,12 @@ python3 tools/readme_filaments.py out/filaments docs/images/filaments.jpg
 (the light both renderers get), bakes the 3DBenchy's maps for five filaments with Cycles (4096
 px, GPU), exports one `.glb` per filament with the cameras and renders the SliceField material
 and the baked maps in Cycles. `web.py` renders the .glb files in three.js in headless Chrome
-(SwiftShader), prints each render's difference to Cycles and lays out the sheets
+on the GPU (`--cpu`: SwiftShader, for a check only), prints each render's difference to Cycles and lays out the sheets
 (`out/readme_export/compare_<filament>.jpg` shows Cycles, Cycles with the baked maps and
 three.js side by side).
 
 ```bash
 tools/check.sh run blender -b --factory-startup --python tools/readme_export/bake.py -- \
     --stl 3DBenchy.stl
-python3 tools/readme_export/web.py docs/images
+tools/check.sh run python3 tools/readme_export/web.py docs/images
 ```

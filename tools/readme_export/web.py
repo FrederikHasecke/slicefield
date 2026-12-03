@@ -1,10 +1,11 @@
 """README export images, web side: render OUT/benchy.glb (from tools/readme_export/bake.py) in
-three.js with headless Chrome (SwiftShader, no GPU), print each render's difference to Cycles,
-and write OUT/compare_<filament>.jpg (Cycles, Cycles with the baked maps, three.js) and the two
-README sheets, export_threejs.jpg (PLA, product and macro) and export_filaments.jpg (the other
-filaments, Cycles above three.js), into DOCS (default OUT).
+three.js with headless Chrome on the GPU, print each render's difference to Cycles, and write
+OUT/compare_<filament>.jpg (Cycles, Cycles with the baked maps, three.js) and the two README
+sheets, export_threejs.jpg (PLA, product and macro) and export_filaments.jpg (the other
+filaments, Cycles above three.js), into DOCS (default OUT); each sheet only when its filaments
+were baked. --cpu renders with SwiftShader instead, for a check without the GPU.
 
-    python3 tools/readme_export/web.py [--out out/readme_export] [DOCS]
+    tools/check.sh run python3 tools/readme_export/web.py [--out out/readme_export] [--cpu] [DOCS]
 
 Needs google-chrome, Pillow and numpy; the page loads three.js from jsDelivr.
 """
@@ -25,8 +26,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[1:]
 OUT = os.path.abspath(argv.pop(argv.index("--out") + 1) if "--out" in argv
                       else os.path.join(HERE, "..", "..", "out", "readme_export"))
-argv = [a for a in argv if a != "--out"]
+CPU = "--cpu" in argv
+argv = [a for a in argv if a not in ("--out", "--cpu")]
 DOCS = argv[0] if argv else OUT
+GL = (["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if CPU
+      else ["--use-angle=gl", "--ignore-gpu-blocklist"])
 PORT = 8765
 SHOTS = ("product", "macro")
 COLS = (("blender", "Cycles: SliceField material"), ("blender_baked", "Cycles: baked maps"),
@@ -56,13 +60,15 @@ def shoot(slug, cam, path, profile):
         os.remove(path)
     chrome = subprocess.Popen(
         ["nice", "-n", "19", "google-chrome", "--headless=new", "--no-first-run",
-         f"--user-data-dir={profile}", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
-         "--window-size=1280,960", f"http://127.0.0.1:{PORT}/three.html?slug={slug}&cam={cam}"],
+         f"--user-data-dir={profile}", *GL, "--window-size=1280,960", f"http://127.0.0.1:{PORT}/three.html?slug={slug}&cam={cam}"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(300):
             if os.path.exists(path) and os.path.getsize(path):
                 time.sleep(1)
+                im = np.asarray(Image.open(path).convert("RGB"), int)
+                if (np.abs(im - im[0, 0]).sum(-1) > 12).mean() < 0.01:
+                    raise RuntimeError(f"{path} shows only the background")
                 return
             time.sleep(1)
         raise RuntimeError(f"three.html?slug={slug}&cam={cam} saved nothing")
@@ -89,6 +95,11 @@ def main():
                 shoot(slug, cam, os.path.join(OUT, f"threejs_{slug}_{shot}.png"), profile)
                 print(f"three.js {slug} {shot}: {time.time() - t:.0f} s")
     server.shutdown()
+    with open(os.path.join(OUT, "renderer.txt")) as f:  # what the page drew with
+        renderer = f.read()
+    print("WebGL:", renderer)
+    if not CPU and "SwiftShader" in renderer:
+        sys.exit("Chrome fell back to SwiftShader; README images render on the GPU.")
     font = ImageFont.truetype("DejaVuSans.ttf", 22)
     for slug in SLUGS:  # per filament: Cycles, Cycles with the baked maps, three.js
         sheet = Image.new("RGB", (800 * len(COLS), 600 * len(SHOTS)))
@@ -103,14 +114,17 @@ def main():
         sheet.save(os.path.join(OUT, f"compare_{slug}.jpg"), quality=88)
 
     # README: PLA product and macro, Cycles | three.js
-    sheet = Image.new("RGB", (1600, 1200))
-    for row, shot in enumerate(SHOTS):
-        for col, (key, text) in enumerate((COLS[0], COLS[2])):
-            im = Image.open(os.path.join(OUT, f"{key}_pla_{shot}.png")).convert("RGB")
-            sheet.paste(label(im.resize((800, 600), Image.LANCZOS), text, font), (800 * col, 600 * row))
-    sheet.save(os.path.join(DOCS, "export_threejs.jpg"), quality=88)
+    if "pla" in SLUGS:
+        sheet = Image.new("RGB", (1600, 1200))
+        for row, shot in enumerate(SHOTS):
+            for col, (key, text) in enumerate((COLS[0], COLS[2])):
+                im = Image.open(os.path.join(OUT, f"{key}_pla_{shot}.png")).convert("RGB")
+                sheet.paste(label(im.resize((800, 600), Image.LANCZOS), text, font), (800 * col, 600 * row))
+        sheet.save(os.path.join(DOCS, "export_threejs.jpg"), quality=88)
     # README: the other filaments, cropped to the cabin of the product view, Cycles over three.js
     others = [s for s in ("silk_pla", "wood_fill", "carbon_fibre", "translucent_petg") if s in SLUGS]
+    if not others:
+        return
     sheet = Image.new("RGB", (560 * len(others), 1120))
     for col, slug in enumerate(others):
         for row, (key, text) in enumerate((("blender", "Cycles"), ("threejs", "three.js"))):

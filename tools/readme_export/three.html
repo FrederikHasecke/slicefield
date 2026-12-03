@@ -30,7 +30,17 @@ for (const { direction, irradiance, angle } of lights) {
     bottom: -sphere.radius, near: 0.01 * sphere.radius, far: 4 * sphere.radius });
 }
 const camera = gltf.cameras.find(c => c.name === (cam ? "Macro" : "Product")); camera.aspect = W / H; camera.updateProjectionMatrix();
-r.render(scene, camera);
+// On the GPU the first frames in a fresh browser can come out empty: draw until the part shows.
+const gl = r.getContext(), px = new Uint8Array(W * H * 4);
+let tries = 0, drawn = 0;
+for (; tries < 20 && drawn < 0.01 * W * H; tries++) {
+  await new Promise(res => requestAnimationFrame(res));
+  r.render(scene, camera);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); drawn = 0;
+  for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - BG) + Math.abs(px[i + 1] - BG) + Math.abs(px[i + 2] - BG) > 12) drawn++;
+}
+const info = gl.getExtension("WEBGL_debug_renderer_info");
+await fetch("/save?name=renderer.txt", { method: "POST", body: gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) });
 const blob = await new Promise(res => r.domElement.toBlob(res, "image/png"));
 await fetch(`/save?name=threejs_${slug}_${camera.name.toLowerCase()}.png`, { method: "POST", body: blob });
 document.title = "done";
