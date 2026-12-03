@@ -1,0 +1,125 @@
+"""README export images, web side: render OUT/benchy.glb (from tools/readme_export/bake.py) in
+three.js with headless Chrome (SwiftShader, no GPU), print each render's difference to Cycles,
+and write OUT/compare_<filament>.jpg (Cycles, Cycles with the baked maps, three.js) and the two
+README sheets, export_threejs.jpg (PLA, product and macro) and export_filaments.jpg (the other
+filaments, Cycles above three.js), into DOCS (default OUT).
+
+    python3 tools/readme_export/web.py [--out out/readme_export] [DOCS]
+
+Needs google-chrome, Pillow and numpy; the page loads three.js from jsDelivr.
+"""
+import http.server
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+argv = sys.argv[1:]
+OUT = os.path.abspath(argv.pop(argv.index("--out") + 1) if "--out" in argv
+                      else os.path.join(HERE, "..", "..", "out", "readme_export"))
+argv = [a for a in argv if a != "--out"]
+DOCS = argv[0] if argv else OUT
+PORT = 8765
+SHOTS = ("product", "macro")
+COLS = (("blender", "Cycles: SliceField material"), ("blender_baked", "Cycles: baked maps"),
+        ("threejs", "three.js r170: baked .glb"))
+SLUGS = sorted(f[7:-4] for f in os.listdir(OUT) if f.startswith("benchy_") and f.endswith(".glb"))
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    """Static files from OUT; the page POSTs its canvas to /save?name=X.png."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=OUT, **k)
+
+    def do_POST(self):
+        name = os.path.basename(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)["name"][0])
+        with open(os.path.join(OUT, name), "wb") as f:
+            f.write(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+def shoot(slug, cam, path, profile):
+    if os.path.exists(path):
+        os.remove(path)
+    chrome = subprocess.Popen(
+        ["nice", "-n", "19", "google-chrome", "--headless=new", "--no-first-run",
+         f"--user-data-dir={profile}", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+         "--window-size=1280,960", f"http://127.0.0.1:{PORT}/three.html?slug={slug}&cam={cam}"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(300):
+            if os.path.exists(path) and os.path.getsize(path):
+                time.sleep(1)
+                return
+            time.sleep(1)
+        raise RuntimeError(f"three.html?slug={slug}&cam={cam} saved nothing")
+    finally:
+        chrome.kill()
+        chrome.wait()
+
+
+def label(im, text, font):
+    draw = ImageDraw.Draw(im)
+    draw.rectangle((0, 0, im.width, 36), fill=(0, 0, 0))
+    draw.text((12, 6), text, font=font, fill=(255, 255, 255))
+    return im
+
+
+def main():
+    shutil.copy(os.path.join(HERE, "three.html"), OUT)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:  # Chrome may still write
+        for slug in SLUGS:
+            for cam, shot in enumerate(SHOTS):
+                t = time.time()
+                shoot(slug, cam, os.path.join(OUT, f"threejs_{slug}_{shot}.png"), profile)
+                print(f"three.js {slug} {shot}: {time.time() - t:.0f} s")
+    server.shutdown()
+    font = ImageFont.truetype("DejaVuSans.ttf", 22)
+    for slug in SLUGS:  # per filament: Cycles, Cycles with the baked maps, three.js
+        sheet = Image.new("RGB", (800 * len(COLS), 600 * len(SHOTS)))
+        for row, shot in enumerate(SHOTS):
+            ref = np.asarray(Image.open(os.path.join(OUT, f"blender_{slug}_{shot}.png")).convert("RGB"), float)
+            for col, (key, text) in enumerate(COLS):
+                im = Image.open(os.path.join(OUT, f"{key}_{slug}_{shot}.png")).convert("RGB")
+                diff = np.abs(np.asarray(im, float) - ref).mean() / 255
+                if key != "blender":
+                    print(f"{slug} {shot} {key}: mean abs difference to Cycles {diff:.4f}")
+                sheet.paste(label(im.resize((800, 600), Image.LANCZOS), text, font), (800 * col, 600 * row))
+        sheet.save(os.path.join(OUT, f"compare_{slug}.jpg"), quality=88)
+
+    # README: PLA product and macro, Cycles | three.js
+    sheet = Image.new("RGB", (1600, 1200))
+    for row, shot in enumerate(SHOTS):
+        for col, (key, text) in enumerate((COLS[0], COLS[2])):
+            im = Image.open(os.path.join(OUT, f"{key}_pla_{shot}.png")).convert("RGB")
+            sheet.paste(label(im.resize((800, 600), Image.LANCZOS), text, font), (800 * col, 600 * row))
+    sheet.save(os.path.join(DOCS, "export_threejs.jpg"), quality=88)
+    # README: the other filaments, cropped to the cabin of the product view, Cycles over three.js
+    others = [s for s in ("silk_pla", "wood_fill", "carbon_fibre", "translucent_petg") if s in SLUGS]
+    sheet = Image.new("RGB", (560 * len(others), 1120))
+    for col, slug in enumerate(others):
+        for row, (key, text) in enumerate((("blender", "Cycles"), ("threejs", "three.js"))):
+            im = Image.open(os.path.join(OUT, f"{key}_{slug}_product.png")).convert("RGB")
+            im = im.crop((270, 40, 1010, 780)).resize((560, 560), Image.LANCZOS)
+            name = slug.replace("_", " ").title().replace("Pla", "PLA").replace("Petg", "PETG")
+            sheet.paste(label(im, f"{name}, {text}", font), (560 * col, 560 * row))
+    sheet.save(os.path.join(DOCS, "export_filaments.jpg"), quality=88)
+
+
+if __name__ == "__main__":
+    main()
