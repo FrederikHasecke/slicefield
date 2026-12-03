@@ -1,7 +1,8 @@
 __pycache__/
 *.pyc
 
-# build output: CI publishes the zips as release assets and the site on GitHub Pages
+# build output: CI attaches dist/ to releases and publishes site/ on GitHub Pages
+/build/
 /dist/
 /site/
 

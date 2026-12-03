@@ -21,10 +21,11 @@ included.
   *Preferences → File Paths → Asset Libraries*, and nothing else.
 - **Blender 5.2:** add a remote asset library in *Preferences → File Paths → Asset Libraries*
   with the URL `https://frederikhasecke.github.io/slicefield/library/`.
-- **Blender 4.2 to 5.1:** download `slicefield-library-<version>.zip` from the
-  [latest release](https://github.com/FrederikHasecke/slicefield/releases/latest), unzip it and
-  add the `SliceField` folder in *Preferences → File Paths → Asset Libraries*. Or skip the
-  library: *File → Append*, `SliceField.blend`, *NodeTree → SliceField*.
+- **Blender 4.2 to 5.1:** download `SliceField.blend` from the
+  [latest release](https://github.com/FrederikHasecke/slicefield/releases/latest) and
+  *File → Append* it (*NodeTree → SliceField*), or put it in a folder and add that folder in
+  *Preferences → File Paths → Asset Libraries*. The file is self-contained: nothing else to
+  download.
 
 The previews use the 3DBenchy by Daniel Norée and Paulo Kiefe of Creative Tools, public domain
 (CC0 1.0), from [3dbenchy.com](https://www.3dbenchy.com).
@@ -131,6 +132,6 @@ you render something with SliceField, a ⭐ helps others find it.
 
 ## License
 
-The asset library (`SliceField.blend`, its thumbnails) is CC0 1.0, see
+The asset library (`SliceField.blend`, its thumbnails, the remote listing) is CC0 1.0, see
 [library/LICENSE](library/LICENSE): use it in any project. The code that builds it is
 GPL-3.0-or-later, see [LICENSE](LICENSE).

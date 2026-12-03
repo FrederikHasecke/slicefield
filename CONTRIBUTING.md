@@ -37,7 +37,10 @@ python3 tools/publish_library.py out/library out/site
 ```
 
 `python3 -m http.server -d out/site` serves it for a test: add
-`http://127.0.0.1:8000/library/` as a remote asset library in Blender 5.2+.
+`http://127.0.0.1:8000/library/` as a remote asset library in Blender 5.2+, or check the
+listing with `blender -b -c asset_listing download http://127.0.0.1:8000/library/`. Each
+`.blend` in a remote library must be self-contained (textures packed): the build packs all
+data and the library test checks that nothing external is left.
 
 The thumbnails are renders: after a change to the look, re-render them on the GPU and commit
 them.
@@ -51,9 +54,12 @@ patch, `type!:` major; `docs`, `test`, `refactor`, `ci`, `chore` do not release)
 other subjects on a PR. Put what a user should know in the `feat:`/`fix:` subject: only subjects
 reach the changelog. release-please keeps a release PR open on `main` that bumps the version in
 `extension/blender_manifest.toml` and writes [CHANGELOG.md](CHANGELOG.md); merging it tags the
-release, and CI attaches the library and extension zips and publishes the remote library on
-GitHub Pages. Do not edit the changelog, the version or tags by hand. To force a version, add a
-`Release-As: X.Y.Z` footer to a commit. The extensions.blender.org listing text is in
+release, and CI attaches the packed `SliceField.blend` and the extension zip and publishes the
+remote library on GitHub Pages (the repository's Pages source must be *GitHub Actions*). The
+remote library only changes with a release; the extension zip needs a new upload to
+extensions.blender.org only when its manifest changes beyond the version. Do not edit the
+changelog, the version or tags by hand. To force a version, add a `Release-As: X.Y.Z` footer
+to a commit. The extensions.blender.org listing text is in
 [docs/LISTING.md](docs/LISTING.md).
 
 ## Scripting and headless runs

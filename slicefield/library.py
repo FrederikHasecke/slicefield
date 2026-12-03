@@ -100,6 +100,7 @@ def build(folder):
     look.use_fake_user = False  # comes along with the materials
     write_catalogs(folder)
     path = os.path.join(folder, BLEND)
+    bpy.ops.file.pack_all()  # remote libraries and the release download ship the .blend alone
     bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
     return path
 
