@@ -100,8 +100,44 @@ follow the layer lines; then pick your material in the modifier's *Material* fie
 
 ![The look group in user materials: as is, a paint band over the group's Normal, primer on the Wall mask, the Perimeter mask tinted](docs/images/own_materials.jpg)
 
-**Texture maps for other engines:** bake the material with Cycles (*Render Properties → Bake*)
-like any other.
+## Export to other engines
+
+Game engines, glTF viewers and three.js cannot run the node setup: bake it into texture maps
+with Cycles (*Render Properties → Bake*), as for any procedural material.
+
+1. **Unwrap** the mesh (*UV → Smart UV Project* is enough); the modifier keeps the UV map.
+2. **Put the SliceField material in the object's material slot** as well: Bake looks for its
+   target image in the slots, not in the material the modifier assigns.
+3. **Bake one map at a time** into a new image in an *Image Texture* node, selected in that
+   material:
+   - **Base colour:** link the look group's *Base Color* output to the *Material Output*'s
+     Surface, bake *Emit*, then link *Shader* back. (A *Diffuse* colour bake leaves out the
+     metallic and transmissive part of the colour: Silk PLA bakes dark, Translucent PETG black.)
+   - **Roughness:** bake *Roughness* into a Non-Color image.
+   - **Normal:** bake *Normal* (tangent space) into a Non-Color 32-bit float image, saved as
+     16-bit PNG.
+   - **Ambient occlusion** (optional, once per mesh): bake *Ambient Occlusion*; it goes into the
+     *Occlusion* input of a *glTF Material Output* node.
+4. **Export:** wire the maps into a Principled BSDF (the normal map through a *Normal Map*
+   node), set its Metallic and Transmission to the filament's values (*Filament* panel), pick
+   that material in the modifier's *Material* field and export glTF, FBX or USD with
+   modifiers applied.
+
+Layer lines need a few texels per layer: the 3DBenchy unwrapped with Smart UV Project gets
+0.038 mm texels at 4096 px, five per 0.2 mm layer. The three maps bake in 29 to 35 s per
+filament on the GPU, the occlusion map in 19 s.
+
+The maps carry colour, roughness, relief and occlusion; the light is the viewer's. Below, both
+renderers get the same light: Blender's studio HDRI, its four softboxes as sun lamps
+(directional lights with soft shadows in three.js). three.js has no bounce light, so shadowed
+areas come out darker.
+
+![The 3DBenchy in PLA: the SliceField material in Blender Cycles, and its baked .glb in three.js, product view and macro](docs/images/export_threejs.jpg)
+
+Filaments with filler and metallic pigment carry over; translucent ones do not: three.js
+transmission shows the backdrop through a thin surface, Cycles refracts through solid plastic.
+
+![Silk PLA, Wood Fill, Carbon Fibre and Translucent PETG in Cycles (top) and baked in three.js (bottom)](docs/images/export_filaments.jpg)
 
 ## Limits
 

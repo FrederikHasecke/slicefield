@@ -1,0 +1,47 @@
+<!doctype html><html><head><meta charset="utf-8"><title>three.js</title>
+<style>html,body{margin:0;background:#2e2e2e}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body><script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+const BG = 118;  // Blender's flat grey background as displayed
+const W = 1280, H = 960, q = new URLSearchParams(location.search), cam = +q.get("cam"), slug = q.get("slug");
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(W, H); r.toneMapping = THREE.AgXToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.VSMShadowMap; document.body.appendChild(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color().setRGB(BG / 255, BG / 255, BG / 255, THREE.SRGBColorSpace);
+const [hdr, gltf, lights] = await Promise.all([new RGBELoader().loadAsync("studio.hdr"),
+  new GLTFLoader().loadAsync(`benchy_${slug}.glb`), fetch("lights.json").then(res => res.json())]);
+hdr.mapping = THREE.EquirectangularReflectionMapping;
+// three.js and Blender put the equirectangular seam half a turn apart
+scene.environment = new THREE.PMREMGenerator(r).fromEquirectangular(hdr).texture; scene.environmentRotation.y = Math.PI;
+scene.add(gltf.scene);
+// The HDRI's softboxes, as in Cycles: suns, their shadows blurred to the softbox size
+gltf.scene.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+const sphere = new THREE.Box3().setFromObject(gltf.scene).getBoundingSphere(new THREE.Sphere()), MAP = 2048;
+for (const { direction, irradiance, angle } of lights) {
+  const e = Math.max(...irradiance), l = new THREE.DirectionalLight(new THREE.Color(...irradiance.map(c => c / e)), e);
+  l.position.copy(sphere.center).addScaledVector(new THREE.Vector3(...direction), 2 * sphere.radius);
+  l.target.position.copy(sphere.center); scene.add(l, l.target);
+  l.castShadow = true; l.shadow.mapSize.set(MAP, MAP); l.shadow.bias = -0.0005;
+  // penumbra of an occluder a tenth of the part's size away, in shadow-map texels
+  l.shadow.radius = Math.max(1, angle * 0.1 * MAP); l.shadow.blurSamples = 16;
+  Object.assign(l.shadow.camera, { left: -sphere.radius, right: sphere.radius, top: sphere.radius,
+    bottom: -sphere.radius, near: 0.01 * sphere.radius, far: 4 * sphere.radius });
+}
+const camera = gltf.cameras.find(c => c.name === (cam ? "Macro" : "Product")); camera.aspect = W / H; camera.updateProjectionMatrix();
+// On the GPU the first frames in a fresh browser can come out empty: draw until the part shows.
+const gl = r.getContext(), px = new Uint8Array(W * H * 4);
+let tries = 0, drawn = 0;
+for (; tries < 20 && drawn < 0.01 * W * H; tries++) {
+  await new Promise(res => requestAnimationFrame(res));
+  r.render(scene, camera);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); drawn = 0;
+  for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - BG) + Math.abs(px[i + 1] - BG) + Math.abs(px[i + 2] - BG) > 12) drawn++;
+}
+const info = gl.getExtension("WEBGL_debug_renderer_info");
+await fetch("/save?name=renderer.txt", { method: "POST", body: gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) });
+const blob = await new Promise(res => r.domElement.toBlob(res, "image/png"));
+await fetch(`/save?name=threejs_${slug}_${camera.name.toLowerCase()}.png`, { method: "POST", body: blob });
+document.title = "done";
+</script></body></html>
