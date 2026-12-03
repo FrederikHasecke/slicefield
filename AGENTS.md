@@ -1,19 +1,21 @@
 ## Repository
 
-- `fdm_slicefield/` is the extension: `core.py` (slicing, fields, material),
-  `__init__.py` (N-panel, operators). `tools/` holds the dev scripts, `tests/` the
-  Blender-free pytest suite for `core.py`. Blender
-  4.2 minimum (cp311 up to 4.5, cp313 for 5.x); shapely is bundled, NumPy comes
-  with Blender. No other runtime dependencies.
+- SliceField is an asset library, not an add-on: a Geometry Nodes modifier (*SliceField*) and
+  filament materials around one shader group (*SliceField Look*), saved as `SliceField.blend`.
+  `slicefield/` builds them with Python inside Blender (`look.py` shader, `outline.py`
+  modifier, `library.py` materials and assets, `nodes.py` constants and settings); that
+  Python never ships. `library/` holds the thumbnails and the CC0 notice, `extension/` the
+  asset-library extension manifest (Blender 5.3+), `tools/` the dev scripts, `tests/` the
+  Blender tests. Blender 4.2 minimum; no dependencies.
+- The built library is CC0, the code GPL-3.0-or-later. Nothing in the asset may need Python to
+  run: no Python drivers or scripts (drivers are Averaged Value with a Context Property).
 - `docs/DESIGN.md` holds the model: read it before changing the shader or the
-  fields. Known limitations and planned work are GitHub issues, not README
-  sections. `CONTRIBUTING.md` is the contributor guide (setup, checks, Diagnostic
-  View, FDM Phong modifier); the README is for users.
+  modifier. Known limitations and planned work are GitHub issues. `CONTRIBUTING.md` is the
+  contributor guide; the README is for users.
 - Generated files go in ignored `out/` (the `tools/render_tests.py` default).
-- Saved .blend files carry the `fdm_sf` properties, the shared settings node
-  group and packed field textures. A change to what they store must not break
-  opening an older file; slicing again is the upgrade path, no converters
-  unless asked. Note it in the CHANGELOG.
+- Users' .blend files hold an appended copy of the modifier and materials. A change to the
+  node setup must not break a file that uses an older copy; dropping the new asset again is
+  the upgrade path. Note it in the commit subject.
 
 ## Checks
 
@@ -22,47 +24,32 @@
   gone wrong before). `tools/render_tests.py` picks the GPU by default; do not pass
   `--cpu` for those. One GPU job at a time, through `tools/check.sh run`. CPU is for
   small low-resolution checks only.
-- Once per checkout: `python3 tools/wheels.py download`, then
-  `python3 tools/wheels.py vendor --python 3.13`. A git worktree has no `.vendor/`:
-  link the main checkout's instead,
-  `ln -s "$(git rev-parse --path-format=absolute --git-common-dir)/../.vendor" .vendor`.
 - Run local checks through `tools/check.sh`: it caps threads, runs niced and takes
   a machine-wide lock, so parallel sessions queue instead of loading every core.
-  Do not call `blender` or `pytest` bare for a check, and never add pytest-xdist or
-  thread counts scaled from the core count. (`SF_PYTHON=<venv python>` selects the
-  interpreter; the vendored shapely is cp313, so use a venv on another Python with
-  numpy, shapely and pytest.)
-  - `tools/check.sh core`: pytest, field maths without Blender.
-  - `tools/check.sh fast` (default): `core` plus `--check` in Blender.
-  - `tools/check.sh addon`: `fast` plus manifest validation and `test_addon.py`.
+  Do not call `blender` bare for a check.
+  - `tools/check.sh fast` (default): `tests/test_library.py`: build the library, append it
+    into a fresh file, check the modifier's outline data against an exact slice.
   - `tools/check.sh render`: render regression check, Cycles on the CPU and EEVEE on
     Mesa's software OpenGL (no GPU), about 30 s.
-  - `tools/check.sh ui`: `test_addon_ui.py`, disabling the extension and quitting Blender
-    mid-slice and mid-bake with the real modal operators. Needs a desktop session: it opens
-    Blender windows (Mesa's software OpenGL, no GPU). Not run in CI.
   - `tools/check.sh run CMD...`: any other heavy job (a render) under the same cap.
 - Pick the smallest tier that could refute the claim, and run it once when the
   change is finished, not after each edit:
-  - docs, comments, CI, tooling: no check, or `core` for a `tests/` change.
-  - `core.py` field maths: `core` while iterating, `fast` at the end.
-  - Blender API use (`__init__.py`, nodes, materials, images, packing): `addon` once.
-  - modal operators, timers, `register`/`unregister`, the bake's second Blender: `ui` once,
-    on 5.2 and 5.3 (CI cannot run it).
-  - shader, material or field layout: `render`. A failure that is the intended effect:
+  - docs, comments, CI, tooling: no check, or `fast` for a `tests/` change.
+  - modifier, materials, asset marks, Blender API use: `fast`, on 5.2 and 5.3.
+  - shader or material layout: `render`. A failure that is the intended effect:
     `tools/check.sh render --update`, look at the changed references, commit them.
   - shader or look: one `tools/render_tests.py` render (one object, low
     resolution and samples) through `check.sh run`, on the GPU. Full renders,
     multi-object scenes and gallery sheets only on request (README images are
     requested work: GPU, see above).
-- CI runs the full set on Blender 4.2, 5.2 and 5.3; leave the matrix, the manifest wheel
-  list (`tools/wheels.py download` rewrites it; CI fails when the committed one
-  differs) and re-runs of an unchanged tier to CI.
+- CI runs the full set on Blender 4.2, 5.2 and 5.3; leave the matrix and re-runs of an
+  unchanged tier to CI.
 - Two Blenders are installed locally: 5.3 is `blender` on PATH, 5.2 is in
   `~/blender-5.2.0-linux-x64`. `tools/check.sh` calls `blender`, so run a tier on 5.2
   with that folder first on PATH (`PATH=~/blender-5.2.0-linux-x64:$PATH tools/check.sh
   render`). The render tier needs 5.2, the only version with references. Check a
   Blender API change on both and report it as checked on 5.2 and 5.3 only (4.2 is CI's).
-- Verify with real Blender and real slicing, not mocks. Never loosen a
+- Verify with real Blender and the real asset, not mocks. Never loosen a
   tolerance or assertion, or drop a case, to get a pass.
 
 ## Visual changes
@@ -72,7 +59,7 @@
   engine and samples, with the effect off or on `main`.
 - Judge bead, line and seam effects in native-size crops (macro views), not in
   downscaled sheets. Diagnostic View shows the classification (red riser/wall,
-  green perimeter on a tread, blue atlas hit).
+  green perimeter on a tread, blue flat-top outline in use).
 - `tools/render_tests.py` renders Cycles. A shader change that can differ in EEVEE
   (texture taps, normals, derivatives) gets one EEVEE render, or is reported
   as Cycles only.
@@ -81,10 +68,10 @@
 
 ## Runtime
 
-- Shader cost per pixel (nodes, atlas taps) and prep time per part are costs
+- Shader cost per pixel (nodes, attribute reads) and modifier time per part are costs
   like visual error. Every change keeps or moves toward the render time of a
   plain material.
-- Report prep time and render time (same scene, resolution, samples) before
+- Report modifier time and render time (same scene, resolution, samples) before
   and after, next to the visual gain. Never multiply either for an effect that
   does not show in a normal product or macro shot, or that covers one edge
   case: take the cheap approximation and state the leftover as accepted.
@@ -117,6 +104,7 @@
   `perf` = patch, `type!:` or a `BREAKING CHANGE:` footer = major (also below 1.0). `docs`, `test`, `refactor`, `build`, `ci`, `chore`
   and `style` do not release. Any other subject is never released; CI rejects it on PRs.
 - Releases: release-please keeps a `chore: release X.Y.Z` PR open on `main` (version bump
-  in the manifest and `CHANGELOG.md`). Merging it creates the `vX.Y.Z` tag and release and
-  starts the build that attaches the zips. Never bump the manifest version or tag by hand.
+  in `extension/blender_manifest.toml` and `CHANGELOG.md`). Merging it creates the `vX.Y.Z`
+  tag and release and starts the build that attaches the library and extension zips and
+  publishes the remote library on GitHub Pages. Never bump the version or tag by hand.
   Merge the release PR only on request.

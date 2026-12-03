@@ -1,66 +1,55 @@
-# SliceField: realistic 3D-print shader for Blender
+# SliceField: realistic 3D-print look for Blender
 
 [![Latest release](https://img.shields.io/github/v/release/FrederikHasecke/slicefield?label=release)](https://github.com/FrederikHasecke/slicefield/releases/latest)
 [![Blender 4.2 – 5.3](https://img.shields.io/badge/Blender-4.2%20%E2%80%93%205.3-orange?logo=blender&logoColor=white)](https://www.blender.org/download/)
 [![CI: Blender 4.2, 5.2, 5.3](https://github.com/FrederikHasecke/slicefield/actions/workflows/ci.yml/badge.svg)](https://github.com/FrederikHasecke/slicefield/actions/workflows/ci.yml)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+[![Assets: CC0](https://img.shields.io/badge/assets-CC0-blue)](library/LICENSE)
 
-**Make any Blender mesh look 3D printed, in one click.** SliceField is a free, open-source
-Blender add-on that slices your model like a real FDM print and renders layer lines, perimeters,
-top infill, seams and bead relief in the shader. No UVs, no remeshing, no changes to your mesh.
+**Make any Blender mesh look 3D printed.** SliceField is a free asset: one Geometry Nodes
+modifier and a set of filament materials. Drop it on a mesh and it renders layer lines,
+perimeters and infill on flat tops, seams and bead relief. It is all nodes: no add-on to
+install, no Python, nothing to bake, and a file that uses it renders anywhere, render farms
+included.
 
-**[⬇ Download the latest release](https://github.com/FrederikHasecke/slicefield/releases/latest)**
-· Blender 4.2 to 5.3 · Windows, macOS, Linux
+![3DBenchy in PLA under studio light, with SliceField](docs/images/benchy_hero.jpg)
 
-![3DBenchy in PLA under studio light, sliced with SliceField](docs/images/benchy_hero.jpg)
+## Get it
 
-## Install
+- **Blender 5.3 or newer:** download `slicefield-<version>.zip` from the
+  [latest release](https://github.com/FrederikHasecke/slicefield/releases/latest) and drag it
+  into Blender. It is an asset-library extension: it adds the SliceField online library to
+  *Preferences → File Paths → Asset Libraries*, and nothing else.
+- **Blender 5.2:** add a remote asset library in *Preferences → File Paths → Asset Libraries*
+  with the URL `https://frederikhasecke.github.io/slicefield/library/`.
+- **Blender 4.2 to 5.1:** download `slicefield-library-<version>.zip` from the
+  [latest release](https://github.com/FrederikHasecke/slicefield/releases/latest), unzip it and
+  add the `SliceField` folder in *Preferences → File Paths → Asset Libraries*. Or skip the
+  library: *File → Append*, `SliceField.blend`, *NodeTree → SliceField*.
 
-1. Download the zip for your platform from the
-   [latest release](https://github.com/FrederikHasecke/slicefield/releases/latest).
-2. In Blender: *Edit → Preferences → Get Extensions → ⌄ → Install from Disk…* and pick the zip.
-
-Runs on Blender 4.2 or newer (tested on 4.2, 5.2 and 5.3) on Windows, macOS (Intel and Apple
-Silicon) and Linux (x64 and ARM). Nothing else to install: shapely is bundled, NumPy ships with
-Blender. There is no Windows-ARM build (shapely publishes no wheel for it). SliceField makes no
-network connections.
-
-The preview images and the video use the 3DBenchy by Daniel Norée and Paulo Kiefe of Creative
-Tools, public domain (CC0 1.0), from [3dbenchy.com](https://www.3dbenchy.com).
+The previews use the 3DBenchy by Daniel Norée and Paulo Kiefe of Creative Tools, public domain
+(CC0 1.0), from [3dbenchy.com](https://www.3dbenchy.com).
 
 ## Quick start
 
-1. **Import** your model in print orientation: +Z is the build direction.
+1. **Place** the model on the bed: world Z = 0 is the bed and +Z the build direction.
 2. **Set the units** so it has its real size: *Scene Properties → Units*, Unit Scale 0.001 and
-   Length Millimeters for an STL in mm, or click *Use 1 Unit = 1 mm* in the SliceField panel.
-3. **Slice:** select the objects, then *3D Viewport → Sidebar (N) → SliceField → Slice & Apply*.
-   Slicing runs in short steps, so Blender stays usable (**Esc** cancels), and takes 0.3–40 s per
-   part; the 226k-triangle 3DBenchy takes 30 s.
-4. **Pick a filament preset** and a color.
+   Length Millimeters for an STL in mm.
+3. **Drag *SliceField*** from the Asset Browser onto the object, or *Add Modifier → SliceField*.
+4. **Pick a filament** in the modifier's *Material* field, and set its colour in *Material
+   Properties*.
 5. **Render** in Cycles or EEVEE.
-
-https://github.com/user-attachments/assets/f7dd9447-becc-44bb-a389-ed75017f8ed7
-
-<details>
-<summary>Preview loop, if the video does not load</summary>
-
-![Tutorial video preview: filament presets](docs/images/benchy_preview.webp)
-
-</details>
 
 ## Features
 
-- **Sliced, not faked.** Layer steps follow the geometry: fine on steep walls, wide treads on
-  shallow slopes, perimeters and infill on flat tops. No tiling noise texture.
-- **Filament presets.** PLA, Matte PLA, Silk PLA, PETG, ABS, Translucent PETG, TPU, Carbon Fibre
-  and Wood Fill, with fibre flecks, streaks and glints for the filled filaments.
-- **Real slicer settings.** Layer height, line width, perimeter count, infill angle and seam
-  placement.
-- **Cycles and EEVEE.** A regular node material with live settings, shared across objects or
-  per object.
-- **Your mesh stays yours.** One click brings the original materials back.
-- **Scriptable.** `apply_to(obj)` from Python, and headless slicing and rendering for batch
-  renders (see [CONTRIBUTING.md](CONTRIBUTING.md#scripting-and-headless-runs)).
+- **Follows the geometry.** Fine layer steps on steep walls, wide treads on shallow slopes,
+  perimeters and infill on flat tops that follow each top's outline. No tiling noise texture.
+- **Filament materials.** PLA, Matte PLA, Silk PLA, PETG, ABS, Translucent PETG, TPU, Carbon
+  Fibre and Wood Fill, with fibre flecks, streaks and glints for the filled filaments.
+- **Slicer settings on the material.** Layer height, line width, perimeter count, infill angle
+  and seam, all live.
+- **Cycles and EEVEE.** A regular node material; objects that share a material share its
+  settings.
+- **Your mesh stays yours.** A modifier, not an edit: remove it to get the mesh back.
 
 ## Gallery
 
@@ -74,83 +63,74 @@ perimeters and infill.
 
 ![Macros: dome, cone, steep ramp, shallow ramp, flat top, stepped pyramid](docs/images/details.jpg)
 
-Filament presets, with the Carbon Fibre and Wood Fill filler at macro distance:
+Filament materials, with the Carbon Fibre and Wood Fill filler at macro distance:
 
-![Filament presets: PLA, Silk PLA, Translucent PETG, TPU, Carbon Fibre, Wood Fill](docs/images/filaments.jpg)
+![Filament materials: PLA, Silk PLA, Translucent PETG, TPU, Carbon Fibre, Wood Fill](docs/images/filaments.jpg)
 
 ## Settings
 
-Set before slicing: Model Units (the panel warns if a part would print over 2 m), Layer Height,
-Resolution, Seam and Storage. **Seam** is *Rear* (back of every loop), *Aligned* (default;
-follows the layer below, snaps to a sharp corner), *Random* or *None* (smooth walls, no seam
-bulge). **Storage** packs the field
-textures into the `.blend` (default) or writes them as EXR files next to it.
-
-Live settings, changed at any time without slicing again:
+On each filament material (*Material Properties → Surface*):
 
 | Panel | Settings |
 |---|---|
-| (main) | Filament preset |
-| Filament | Color, Roughness, Subsurface, Transmission |
-| Lines | Line Width, Perimeters, Top Infill Angle |
+| Filament | Color, Roughness, Metallic, Subsurface, Transmission |
+| Lines | Layer Height, Line Width, Perimeters, Top Infill Angle, Seam, Random Seam |
 | Surface | Relief Strength, Layer Jitter, Line Jitter |
 | Filler | Particles, Particle Size, Fibre Streaks, Tone Variation, Glints |
 
-They are shared by every object using the *FDM SliceField Settings* node group; the copy icon
-gives the active object its own.
+Every object that uses a material shares its settings; duplicate the material (or pick another
+preset) to give an object its own. **Seam** sets the seam bulge (0 = smooth walls); the seam
+goes where a ray from the part's centre towards the back (+Y) leaves each wall loop, or at a new
+angle every layer with **Random Seam** at 1.
+**Diagnostic View** shows what the shader sees: red = wall, green = perimeter line, blue = a
+flat top's outline in use, yellow = seam.
 
-The same settings are under *Properties → Material → SliceField*.
+The modifier adds the data the material reads (the outlines of flat tops, the part's centre and
+smooth-shading data), marks the outline edges of flat tops sharp and assigns the material. Keep
+it last in the stack.
 
-The **×** next to the slice info restores the original materials. After a geometry edit the
-panel shows "Mesh changed: slice again". Slicing also adds an *FDM Phong* modifier at the end
-of the stack: leave it there, the material needs it on smooth-shaded meshes.
+**In your own materials:** the look is the *SliceField Look* node group (Shader Editor:
+*Add → Group*). Its outputs are the full **Shader**, **Base Color**, **Roughness**, **Normal**
+(world space, for any BSDF's Normal input) and the masks **Wall**, **Perimeter**, **Seam** and
+**Outline Map**. Mix the Shader with paint or wear, or run decals through the Normal so they
+follow the layer lines; then pick your material in the modifier's *Material* field.
 
-**In your own materials:** the look is a node group per object, `FDM_SliceField_<object>`
-(Shader Editor: *Add → Group*). Its outputs are the full **Shader**, **Base Color**,
-**Roughness**, **Normal** (world space, for any BSDF's Normal input) and the masks **Wall**,
-**Perimeter**, **Seam** and **Outline Map**. Mix the Shader with paint or wear, or run decals
-through the Normal so they follow the layer lines. You can edit the SliceField material itself
-or put your own material in the object's slot: slicing again rebuilds only the group and keeps
-both. The fields are in the object's own coordinates, so use the group only on that object.
+![The look group in user materials: as is, a paint band over the group's Normal, primer on the Wall mask, the Perimeter mask tinted](docs/images/own_materials.jpg)
 
-![The look group in user materials: as sliced, a paint band over the group's Normal, primer on the Wall mask, the Perimeter mask tinted](docs/images/own_materials.jpg)
+**Texture maps for other engines:** bake the material with Cycles (*Render Properties → Bake*)
+like any other.
 
-**Export to other engines:** *SliceField → Export PBR Maps* bakes with Cycles into PNG maps
-for game engines and other tools: `<object>_basecolor` (sRGB), `_roughness`, `_metallic` (only
-when something is metallic) and `_normal` (tangent space, 16 bit, OpenGL as in Blender, glTF,
-Unity and Godot; tick *DirectX Normal Map* for an extra `_normal_dx` for Unreal). It also makes
-an `<object> PBR` material from the maps: put it in the object's slot before exporting glTF, FBX
-or USD.
+## Limits
 
-- **Source:** *SliceField Look* bakes the look as sliced. *Object's Materials* bakes what the
-  slots show, so paint, decals or wear mixed over the look come along. Shaders without a base
-  colour (Transparent, Holdout, ...) bake as black, and the operator names them.
-- **UV Map:** the first bake unwraps the mesh into a *SliceField Bake* UV map (Smart UV
-  Project), or pick *Active UV Map* to use your own.
-- **Size:** layer lines need about three texels per layer. The 3DBenchy at 4096 px gets 0.046 mm
-  texels, enough for 0.2 mm layers; the operator warns and names a size when the map is too
-  coarse.
-- The bake runs in a second Blender on a copy of the file, so you can look around while it
-  works (the 3DBenchy at 4096 px: 20 s on the GPU); **Esc** cancels.
+- **Seams** go where the wall crosses a ray from the part's centre: a hole or island the ray
+  misses gets none, and seams do not snap to corners.
+- **Near-flat curved tops** (a dome's apex, the top of a head) estimate the outline from the
+  slope; in close-ups the infill there can show oval patches.
 
-![The 3DBenchy as sliced in Blender (Cycles), and its exported .glb in three.js and Babylon.js](docs/images/pbr_export_product.jpg)
+## Coming from the add-on (0.4 and earlier)
 
-![A paint band mixed over the look in Blender, and the same material baked with Object's Materials in three.js and Babylon.js](docs/images/pbr_export_paint_product.jpg)
+Files made with the add-on keep rendering: everything the look needs is saved in the file (field
+textures too, unless they were stored as external EXR files, which must stay next to it). To
+switch an object over, delete its *FDM Phong* modifier and drop the SliceField asset on it.
+The add-on's Slice & Apply, field textures and PBR export are gone; the look is the same model,
+with the flat-top outlines now stored by the modifier.
 
 ## How it works
 
-Per pixel, the shader rebuilds the printed staircase from the print height and the surface
-normal. The only data taken from the mesh is, per layer, the distance to the slice outline,
-stored in a sparse texture atlas; perimeters and infill come from it. See
+Per pixel, the shader rebuilds the printed staircase from the height and the surface normal.
+On flat faces the modifier stores the nearest outline edges of that face's layer, so perimeters
+and infill follow the outline; elsewhere the tread width follows from the slope. See
 [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Contributing
 
 Bug reports and feature requests go to the
 [issue tracker](https://github.com/FrederikHasecke/slicefield/issues), which also lists the
-known limitations. To work on the code, start with [CONTRIBUTING.md](CONTRIBUTING.md). If you
-render something with SliceField, a ⭐ helps others find it.
+known limitations. To work on the node setup, start with [CONTRIBUTING.md](CONTRIBUTING.md). If
+you render something with SliceField, a ⭐ helps others find it.
 
 ## License
 
+The asset library (`SliceField.blend`, its thumbnails) is CC0 1.0, see
+[library/LICENSE](library/LICENSE): use it in any project. The code that builds it is
 GPL-3.0-or-later, see [LICENSE](LICENSE).

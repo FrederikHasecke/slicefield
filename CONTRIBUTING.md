@@ -2,114 +2,98 @@
 
 Pick something from the [open issues](https://github.com/FrederikHasecke/slicefield/issues) or
 open one first for a larger change. Read [docs/DESIGN.md](docs/DESIGN.md) before changing the
-shader or the fields.
+shader or the modifier.
 
 ## Layout
 
-- `fdm_slicefield/`: the extension. `core.py` holds slicing, fields and the material,
-  `__init__.py` the N-panel and operators.
-- `tests/`: the Blender-free pytest suite for `core.py` and the render regression check.
-- `tools/`: dev scripts (wheels, checks, headless slicing and renders).
+- `slicefield/`: builds the node setup inside Blender. `look.py` is the shader group,
+  `outline.py` the modifier, `library.py` the materials, asset marks and the saved file,
+  `nodes.py` constants, settings, presets and node helpers. Not shipped: users get the built
+  `SliceField.blend`.
+- `library/`: what ships next to it: thumbnails (`previews/`) and the CC0 notice.
+- `extension/`: the asset-library extension manifest (Blender 5.3+).
+- `tests/`: the library test and the render regression check, both in Blender.
+- `tools/`: build, publish, checks and the README renders.
 
 ## Setup and checks
 
-Fetch the shapely wheels once, then run the checks through `tools/check.sh`, which caps threads
+No dependencies besides Blender. Run the checks through `tools/check.sh`, which caps threads
 and queues parallel runs:
 
 ```bash
-python3 tools/wheels.py download && python3 tools/wheels.py vendor --python 3.13
-tools/check.sh core       # pytest, field maths without Blender
-tools/check.sh            # core + in-Blender field check
-tools/check.sh addon      # adds manifest validation and test_addon.py
+tools/check.sh            # build the library, append it into a fresh file, check the outlines
 tools/check.sh render     # small Cycles + EEVEE renders vs tests/render/ref (CPU only)
-tools/check.sh ui         # disable and quit mid-slice/mid-bake with real modal operators (opens a window)
 ```
-
-`ui` needs a desktop session: the modal operators and their event timers only run in a Blender
-with a window. It draws with Mesa's software OpenGL and is not part of CI.
-
-The add-on itself never touches `sys.path`. `tools/check.sh` (and CI) put the checkout and
-`.vendor/` on `PYTHONPATH` and start Blender with `--python-use-system-env`; do the same for a
-bare `blender` run from a checkout. The pytest suite adds `.vendor/` in `tests/conftest.py` when
-shapely is not installed.
 
 After an intended change to the look, `tools/check.sh render --update` rewrites the references
 (on Blender 5.2, the version CI compares on); commit them with the change. CI runs everything on
 Blender 4.2, 5.2 and 5.3.
 
-Build the release zips with:
+Build the library, and lay out the remote library as GitHub Pages serves it:
 
 ```bash
-mkdir -p dist  # extension build does not create it
-blender -b --command extension build --source-dir fdm_slicefield --output-dir dist --split-platforms
+blender -b --factory-startup --python tools/build_library.py -- --out out/library
+python3 tools/publish_library.py out/library out/site
 ```
 
-CI then installs the linux-x64 zip into a clean profile and uses it; run the same on a zip you built
-(`tools/check.sh run python3 tools/smoke_zip.py dist/<linux_x64 zip>`).
+`python3 -m http.server -d out/site` serves it for a test: add
+`http://127.0.0.1:8000/library/` as a remote asset library in Blender 5.2+.
+
+The thumbnails are renders: after a change to the look, re-render them on the GPU and commit
+them.
+
+```bash
+tools/check.sh run blender -b --factory-startup --python tools/render_previews.py
+```
 
 Commits are [Conventional Commits](https://www.conventionalcommits.org) (`feat:` minor, `fix:`
 patch, `type!:` major; `docs`, `test`, `refactor`, `ci`, `chore` do not release), and CI rejects
-other subjects on a PR. Put what a user should know in the `feat:`/`fix:` subject: only subjects reach the changelog. release-please
-keeps a release PR open on `main` that bumps the manifest version and writes
-[CHANGELOG.md](CHANGELOG.md); merging it tags and publishes the release. Do not edit the
-changelog, the manifest version or tags by hand. To force a version, add a `Release-As: X.Y.Z`
-footer to a commit. The extensions.blender.org listing text, image choice and reviewer notes are in
-[docs/LISTING.md](docs/LISTING.md); update them with any change to what the add-on stores or does.
+other subjects on a PR. Put what a user should know in the `feat:`/`fix:` subject: only subjects
+reach the changelog. release-please keeps a release PR open on `main` that bumps the version in
+`extension/blender_manifest.toml` and writes [CHANGELOG.md](CHANGELOG.md); merging it tags the
+release, and CI attaches the library and extension zips and publishes the remote library on
+GitHub Pages. Do not edit the changelog, the version or tags by hand. To force a version, add a
+`Release-As: X.Y.Z` footer to a commit. The extensions.blender.org listing text is in
+[docs/LISTING.md](docs/LISTING.md).
 
 ## Scripting and headless runs
 
 ```python
-import slicefield  # with tools/ on sys.path
-slicefield.apply_to(obj, h=0.2)
-slicefield.bake_pbr(obj, "//textures", size=4096)  # PNG maps + "<object> PBR" material
+import sys; sys.path.insert(0, "path/to/slicefield")  # this checkout
+from slicefield import library
+path = library.build_external("out/library")  # in a second Blender: the open file stays
+library.apply(obj, path, "Silk PLA")          # what dragging the asset does
 ```
 
-`tools/slicefield.py` slices headless and `tools/render_tests.py` renders test scenes; see their
-docstrings for the options.
-
-`tools/pbr_export/` checks the PBR export outside Blender: `export.py` bakes the 3DBenchy
-(the look, and a paint band mixed over it) through the add-on's background bake, exports both
-as `.glb` and renders them with Cycles; `web_renders.py` renders the `.glb` files in three.js
-and Babylon.js (headless Chrome) and writes side-by-side sheets.
+`tools/render_tests.py` renders test scenes with it; see its docstring for the options.
 
 ## Diagnostic View
 
-The Diagnostic View toggle in the panel replaces the look with what the shader sees:
-red = riser/wall, yellow = seam, green = perimeter on a tread, blue = atlas hit. Use it to tell a
-classification error from a shading error.
+The *Diagnostic View* input on the material replaces the look with what the shader sees:
+red = riser/wall, yellow = seam, green = perimeter on a tread, blue = a flat top's outline in
+use. Use it to tell a classification error from a shading error.
 
 Seam placement lit (top) and in Diagnostic View (bottom):
 
-![Seam placement: Rear, Aligned, Random](docs/images/seam.jpg)
+![Seam placement: Rear and Random](docs/images/seam.jpg)
 
-## The FDM Phong modifier
+## Rendering the 3DBenchy
 
-Slicing adds a Geometry Nodes modifier named *FDM Phong*, pinned last in the stack. It stores
-per-corner normals that the material reads at render time to round off coarse smooth-shaded
-meshes, matching the rounded surface the slice was cut from. Without it, layer lines and
-outlines on those meshes come out faceted. It reads the final mesh, so modifiers above it
-(Bevel, Subdivision, Weighted Normal) still count; on flat-shaded meshes it has no effect. The
-**×** next to the slice info removes it together with the material.
-
-## Rendering the 3DBenchy tutorial
-
-The README video and stills come from `tools/benchy_demo.py` (scene and frames) and
-`tools/benchy_video.py` (captions and encoding). At 1920×1080, 128 samples, denoised, the 780
-frames took 1.5 h on one RTX 3080 Ti, plus 30 s of slicing. Download the
-[3DBenchy](https://www.3dbenchy.com) (CC0, by Daniel Norée and Paulo Kiefe of Creative Tools) and four CC0 HDRIs from
-[Poly Haven](https://polyhaven.com/hdris) (`studio.exr`, `sunrise.exr`, `city.exr`,
-`courtyard.exr` in one folder), then:
+`docs/images/benchy_hero.jpg` is frame 25 of the presets shot of `tools/benchy_demo.py`.
+Download the [3DBenchy](https://www.3dbenchy.com) (CC0, by Daniel Norée and Paulo Kiefe of
+Creative Tools); the HDRIs are Blender's own (`datafiles/studiolights/world`, CC0 from
+Poly Haven):
 
 ```bash
 tools/check.sh run blender -b --factory-startup --python tools/benchy_demo.py -- \
-    --stl 3DBenchy.stl --hdri-dir path/to/hdris --shot all --res 1920 --samples 128 --denoise
-python3 tools/benchy_video.py
+    --stl 3DBenchy.stl --hdri-dir ~/blender/5.3/datafiles/studiolights/world \
+    --shot presets --frame 25 --res 1920 --samples 128
 ```
 
 ## Rendering the filament gallery
 
-`docs/images/filaments.jpg` comes from `tools/readme_filaments.py`: one sliced Suzanne per
-preset at 1000 px and 384 samples on the GPU, then a Pillow step that lays out the sheet.
+`docs/images/filaments.jpg` comes from `tools/readme_filaments.py`: one Suzanne per filament
+material at 1000 px and 384 samples on the GPU, then a Pillow step that lays out the sheet.
 `--only SILK_PLA,TPU` re-renders just those tiles into the same folder.
 
 ```bash

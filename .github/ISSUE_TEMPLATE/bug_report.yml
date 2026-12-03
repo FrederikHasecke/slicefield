@@ -21,11 +21,11 @@ body:
     validations:
       required: true
   - type: input
-    id: addon
+    id: version
     attributes:
-      label: Add-on version
-      description: Preferences > Add-ons > FDM SliceField, or `version` in `blender_manifest.toml`.
-      placeholder: "0.2.0"
+      label: SliceField version
+      description: The end of the SliceField modifier's description in the Asset Browser, or the release you downloaded.
+      placeholder: "1.0.0"
     validations:
       required: true
   - type: dropdown
