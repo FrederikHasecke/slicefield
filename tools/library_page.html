@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SliceField: realistic 3D-print look for Blender</title>
+<meta name="description" content="A free Blender remote asset library: a Geometry Nodes modifier and filament materials that make any mesh look FDM 3D printed. CC0.">
+<style>
+  :root {
+    --bg: #f6f5f2; --fg: #1d1d1f; --muted: #5f5f66; --card: #ffffff; --line: #e2e0da;
+    --accent: #e87d0d; --code: #efede8;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161618; --fg: #ececef; --muted: #a0a0a8; --card: #212124; --line: #333338;
+            --accent: #f5933a; --code: #2a2a2e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.55;
+         font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 64rem; margin: 0 auto; padding: 2.5rem 1.25rem 3rem; }
+  a { color: var(--accent); }
+  h1 { font-size: clamp(2rem, 5vw, 2.8rem); line-height: 1.1; margin: 0 0 .5rem; letter-spacing: -.02em; }
+  h2 { font-size: 1.35rem; margin: 3rem 0 1rem; }
+  h3 { font-size: 1rem; margin: 0 0 .4rem; }
+  .lead { font-size: 1.15rem; color: var(--muted); max-width: 44rem; margin: 0 0 1.75rem; }
+  .hero { display: block; width: 100%; height: auto; border-radius: 12px; }
+  .badge { display: inline-block; font-size: .75rem; font-weight: 600; color: var(--accent);
+           border: 1px solid currentColor; border-radius: 999px; padding: .05rem .55rem; margin-bottom: .6rem; }
+  .install { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.1rem 1.2rem; }
+  .card p { margin: 0; color: var(--muted); font-size: .95rem; }
+  .url { display: flex; gap: .4rem; margin-top: .75rem; }
+  .url code { flex: 1; min-width: 0; word-break: break-all; background: var(--code);
+              border-radius: 6px; padding: .4rem .55rem; font-size: .8rem; }
+  button { font: inherit; font-size: .8rem; cursor: pointer; border: 1px solid var(--line); border-radius: 6px;
+           background: var(--card); color: var(--fg); padding: 0 .7rem; }
+  button:hover { border-color: var(--accent); }
+  .assets { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 1rem;
+            list-style: none; padding: 0; margin: 0; }
+  .assets li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .assets img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+  .assets div { padding: .55rem .75rem .7rem; }
+  .assets strong { display: block; font-size: .9rem; }
+  .assets span { font-size: .78rem; color: var(--muted); }
+  .steps { padding-left: 1.2rem; color: var(--muted); }
+  .steps li { margin: .3rem 0; }
+  .steps b { color: var(--fg); font-weight: 600; }
+  footer { border-top: 1px solid var(--line); margin-top: 3rem; padding-top: 1.25rem;
+           font-size: .85rem; color: var(--muted); }
+  footer p { margin: .35rem 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SliceField</h1>
+  <p class="lead">Make any Blender mesh look 3D printed. One Geometry Nodes modifier and a set of
+  filament materials add layer lines, perimeters, infill, seams and bead relief. Everything is
+  nodes: no add-on, no Python, nothing to bake.</p>
+  <img class="hero" src="hero.jpg" width="1664" height="936"
+       alt="3DBenchy in PLA under studio light, with SliceField">
+
+  <h2>Get it</h2>
+  <div class="install">
+    <div class="card">
+      <span class="badge">Blender 5.3+</span>
+      <h3>Install the extension</h3>
+      <p>Download <code>slicefield-&lt;version&gt;.zip</code> from the
+      <a href="$repo/releases/latest">latest release</a> and drag it into Blender. It adds this
+      library to the Asset Browser, and nothing else.</p>
+    </div>
+    <div class="card">
+      <span class="badge">Blender 5.2</span>
+      <h3>Add the remote library</h3>
+      <p>In <i>Preferences → File Paths → Asset Libraries</i>, add a remote library with this URL:</p>
+      <div class="url"><code id="url">$url</code><button type="button" id="copy">Copy</button></div>
+    </div>
+    <div class="card">
+      <span class="badge">Blender 4.2 – 5.1</span>
+      <h3>Append the file</h3>
+      <p>Download <code>SliceField.blend</code> from the
+      <a href="$repo/releases/latest">latest release</a> and <i>File → Append</i> it
+      (<i>NodeTree → SliceField</i>). The file is self-contained.</p>
+    </div>
+  </div>
+
+  <h2>In the library</h2>
+  <ul class="assets">
+$assets
+  </ul>
+
+  <h2>Quick start</h2>
+  <ol class="steps">
+    <li><b>Place</b> the model on the bed: world Z = 0 is the bed, +Z the build direction.</li>
+    <li><b>Set the units</b> so it has its real size (Unit Scale 0.001, Length Millimeters for an STL in mm).</li>
+    <li><b>Drag <i>SliceField</i></b> from the Asset Browser onto the object.</li>
+    <li><b>Pick a filament</b> in the modifier's <i>Material</i> field and set its colour.</li>
+    <li><b>Render</b> in Cycles or EEVEE.</li>
+  </ol>
+  <p><a href="$repo#readme">Documentation, settings and source on GitHub</a></p>
+
+  <footer>
+    <p>The asset library is <a href="LICENSE.txt">CC0 1.0</a>: use it in any project. The code
+    that builds it is GPL-3.0-or-later. <a href="$repo/issues">Report an issue</a>.</p>
+    <p>Preview: the 3DBenchy by Daniel Norée and Paulo Kiefe of Creative Tools, CC0 1.0,
+    from <a href="https://www.3dbenchy.com">3dbenchy.com</a>.</p>
+  </footer>
+</main>
+<script>
+  document.getElementById("copy").addEventListener("click", function () {
+    var b = this;
+    navigator.clipboard.writeText(document.getElementById("url").textContent).then(function () {
+      b.textContent = "Copied";
+      setTimeout(function () { b.textContent = "Copy"; }, 1500);
+    });
+  });
+</script>
+</body>
+</html>
