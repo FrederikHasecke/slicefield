@@ -107,7 +107,9 @@ def main():
             ref = np.asarray(Image.open(os.path.join(OUT, f"blender_{slug}_{shot}.png")).convert("RGB"), float)
             for col, (key, text) in enumerate(COLS):
                 im = Image.open(os.path.join(OUT, f"{key}_{slug}_{shot}.png")).convert("RGB")
-                diff = np.abs(np.asarray(im, float) - ref).mean() / 255
+                # bake.py --cpu renders Cycles at a quarter size: compare at that size
+                small = im.resize((ref.shape[1], ref.shape[0]), Image.LANCZOS)
+                diff = np.abs(np.asarray(small, float) - ref).mean() / 255
                 if key != "blender":
                     print(f"{slug} {shot} {key}: mean abs difference to Cycles {diff:.4f}")
                 sheet.paste(label(im.resize((800, 600), Image.LANCZOS), text, font), (800 * col, 600 * row))
@@ -129,7 +131,8 @@ def main():
     for col, slug in enumerate(others):
         for row, (key, text) in enumerate((("blender", "Cycles"), ("threejs", "three.js"))):
             im = Image.open(os.path.join(OUT, f"{key}_{slug}_product.png")).convert("RGB")
-            im = im.crop((270, 40, 1010, 780)).resize((560, 560), Image.LANCZOS)
+            k = im.width / 1280
+            im = im.crop((round(270 * k), round(40 * k), round(1010 * k), round(780 * k))).resize((560, 560), Image.LANCZOS)
             name = slug.replace("_", " ").title().replace("Pla", "PLA").replace("Petg", "PETG")
             sheet.paste(label(im, f"{name}, {text}", font), (560 * col, 560 * row))
     sheet.save(os.path.join(DOCS, "export_filaments.jpg"), quality=88)

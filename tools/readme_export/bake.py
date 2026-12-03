@@ -8,6 +8,9 @@ the comparison.
 
     tools/check.sh run blender -b --factory-startup --python tools/readme_export/bake.py -- \
         --stl 3DBenchy.stl [--out out/readme_export] [--size 4096] [--presets PLA,Silk PLA] [--cpu]
+
+--cpu is a small check only (with --size 1024 and one preset): the Cycles renders then come out
+at 320x240 and 16 samples. README images render on the GPU.
 """
 import json
 import math
@@ -58,9 +61,11 @@ for backend in () if "--cpu" in argv else ("OPTIX", "CUDA", "HIP", "METAL", "ONE
         break
 if sc.cycles.device == "CPU" and "--cpu" not in argv:
     sys.exit("No GPU backend found; pass --cpu only for a small check (--size 1024).")
+CPU = sc.cycles.device == "CPU"  # a small check: reference renders at a quarter size, 16 samples
 sc.render.threads_mode = "FIXED"
 sc.render.threads = int(os.environ.get("SF_THREADS", 2))
 sc.render.resolution_x, sc.render.resolution_y = 1280, 960
+sc.render.resolution_percentage = 25 if CPU else 100
 sc.view_settings.view_transform = "AgX"
 
 
@@ -265,7 +270,7 @@ for preset in PRESETS:
     if bsdf.inputs["Transmission Weight"].default_value > 0:
         gl.inputs["Thickness"].default_value = THICKNESS
 
-    sc.cycles.samples, sc.cycles.use_denoising = 128, False
+    sc.cycles.samples, sc.cycles.use_denoising = 16 if CPU else 128, False
     for mat, tag in ((look, "blender"), (pbr, "blender_baked")):
         library.set_input(mod, "Material", mat)
         obj.update_tag()
