@@ -98,7 +98,7 @@ tools/check.sh run blender -b --factory-startup --python tools/benchy_demo.py --
 
 The README video uses the clay, reveal, materials and macro shots. Render each on the GPU at
 1920 px (an interrupted shot resumes), then compose the panels and captions and encode the mp4
-and the WebP loop into `out/benchy_video/` (needs Pillow and ffmpeg):
+and the README's animated AVIF into `out/benchy_video/` (needs Pillow, and ffmpeg with libsvtav1):
 
 ```bash
 for shot in clay reveal materials macro; do
@@ -107,7 +107,7 @@ for shot in clay reveal materials macro; do
       --shot $shot --res 1920 --samples 128
 done
 python3 tools/benchy_video.py
-cp out/benchy_video/slicefield_preview.webp docs/images/
+cp out/benchy_video/slicefield_video.avif docs/images/
 ```
 
 ## Rendering the filament gallery
