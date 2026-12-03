@@ -11,7 +11,7 @@ perimeters and infill on flat tops, seams and bead relief. It is all nodes: no a
 install, no Python, nothing to bake, and a file that uses it renders anywhere, render farms
 included.
 
-![3DBenchy in PLA under studio light, with SliceField](docs/images/benchy_hero.jpg)
+![From a plain mesh to a printed 3DBenchy: drop SliceField on it, then swap filament materials in the modifier](docs/images/slicefield_video.avif)
 
 ## Get it
 
@@ -39,8 +39,6 @@ The previews and the video use the 3DBenchy by Daniel Norée and Paulo Kiefe of 
 4. **Pick a filament** in the modifier's *Material* field, and set its colour in *Material
    Properties*.
 5. **Render** in Cycles or EEVEE.
-
-![From a plain mesh to a printed 3DBenchy: drop SliceField on it, then swap filament materials in the modifier](docs/images/slicefield_video.avif)
 
 ## Features
 
