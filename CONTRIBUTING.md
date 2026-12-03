@@ -90,6 +90,20 @@ tools/check.sh run blender -b --factory-startup --python tools/benchy_demo.py --
     --shot presets --frame 25 --res 1920 --samples 128
 ```
 
+The README video uses the clay, reveal, materials and macro shots. Render each on the GPU at
+1920 px (an interrupted shot resumes), then compose the panels and captions and encode the mp4
+and the WebP loop into `out/benchy_video/` (needs Pillow and ffmpeg):
+
+```bash
+for shot in clay reveal materials macro; do
+  tools/check.sh run blender -b --factory-startup --python tools/benchy_demo.py -- \
+      --stl 3DBenchy.stl --hdri-dir ~/blender/5.3/datafiles/studiolights/world \
+      --shot $shot --res 1920 --samples 128
+done
+python3 tools/benchy_video.py
+cp out/benchy_video/slicefield_preview.webp docs/images/
+```
+
 ## Rendering the filament gallery
 
 `docs/images/filaments.jpg` comes from `tools/readme_filaments.py`: one Suzanne per filament

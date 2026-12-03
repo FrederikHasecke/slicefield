@@ -26,7 +26,7 @@ included.
   add the `SliceField` folder in *Preferences → File Paths → Asset Libraries*. Or skip the
   library: *File → Append*, `SliceField.blend`, *NodeTree → SliceField*.
 
-The previews use the 3DBenchy by Daniel Norée and Paulo Kiefe of Creative Tools, public domain
+The previews and the video use the 3DBenchy by Daniel Norée and Paulo Kiefe of Creative Tools, public domain
 (CC0 1.0), from [3dbenchy.com](https://www.3dbenchy.com).
 
 ## Quick start
@@ -38,6 +38,8 @@ The previews use the 3DBenchy by Daniel Norée and Paulo Kiefe of Creative Tools
 4. **Pick a filament** in the modifier's *Material* field, and set its colour in *Material
    Properties*.
 5. **Render** in Cycles or EEVEE.
+
+![From a plain mesh to a printed 3DBenchy: drop SliceField on it, then swap filament materials in the modifier](docs/images/slicefield_preview.webp)
 
 ## Features
 
