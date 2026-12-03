@@ -12,7 +12,13 @@ Keep it in step with the asset and the README.
 3. Install `slicefield-<version>.zip` from that release in Blender 5.3 (drag and drop), check
    the SliceField library shows in the Asset Browser and that dragging the modifier onto a
    mesh works with Online Access on.
-4. Upload that zip at https://extensions.blender.org/submit/ (Blender ID). The manifest sets
+4. Request upload access: for now only authorized users can submit asset libraries. Open an
+   *Asset Library Request* at
+   https://projects.blender.org/infrastructure/extensions-website/issues/new?template=.gitea%2fissue_template%2fasset_library.yaml
+   with the name, tagline, website (the repository), the `remote_url`, the number of assets
+   (10) and their total size (`asset_size_bytes` in `_v1/asset-index.json`), and your
+   extensions.blender.org profile. The upload form opens once access is granted.
+5. Upload that zip at https://extensions.blender.org/submit/ (Blender ID). The manifest sets
    name, tagline, licence (CC0-1.0), tags and Blender 5.3 minimum; paste the description
    and notes below and add the images.
 
