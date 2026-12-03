@@ -11,8 +11,9 @@ import bpy
 
 from .nodes import (BED_BEAD, BRIDGE_BEAD, CLAMP, CLOSED, GLINT_FRAC, GLINT_TILT, GROUP_OUTPUTS,
                     MOTTLE_GAIN, MOTTLE_LAYER, MOTTLE_MM, MOTTLE_ROAD, NCAND, OCC_T, PANELS, PHONG,
-                    PHONG_ATTRS, PHONG_MAX, SEAM_R, SEAM_ZIT, SETTINGS, STREAK_PITCH, STREAK_TILT,
-                    STREAK_TONE, SUBSURFACE_MM, TOP_BEAD, WALL_BEAD, Z_EPS, G, S, scale_driver)
+                    PHONG_ATTRS, PHONG_MAX, SEAM_R, SEAM_ZIT, SETTINGS, SMOOTH_SLOPE, STREAK_PITCH,
+                    STREAK_TILT, STREAK_TONE, SUBSURFACE_MM, TOP_BEAD, WALL_BEAD, Z_EPS, G, S,
+                    scale_driver)
 
 LOOK_GROUP = "SliceField Look"
 
@@ -47,6 +48,14 @@ def look_group():
     Po, No = S(g, tc.outputs["Object"], 0), S(g, tc.outputs["Normal"], 0)
     ax = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
 
+    Np = g.vm("NORMALIZE", g.to_world(No, "NORMAL"))
+    # Steepness: 0 up to SMOOTH_SLOPE[0], 1 from SMOOTH_SLOPE[1]. Shallower slopes take their
+    # height and normal from the facet, so their steps stay as straight as the facets are.
+    lo, hi = (math.sin(math.radians(v)) for v in SMOOTH_SLOPE)
+    sin_s = g.sqrt(g.mx(1.0 - g.dot(Np, ax[2]) * g.dot(Np, ax[2]), 0.0))
+    st = g.mn(g.mx((sin_s - lo) * (1.0 / (hi - lo)), 0.0), 1.0)
+    st = st * st * (3.0 - 2.0 * st)
+
     # --- Phong surface: p + PHONG (c - M p), M = interpolated n n^T, c = interpolated (v.n) n.
     # The attributes come from the SliceField modifier; without it they read 0: plain p.
     nn, nm, pc = ([g.dot(v, e) for e in ax] for v in (g.attr(n) for n in PHONG_ATTRS))
@@ -55,13 +64,14 @@ def look_group():
     off = g.vec(*(PHONG * (pc[i] - (M[i][0] * pp[0] + M[i][1] * pp[1] + M[i][2] * pp[2]))
                   for i in range(3)))
     off_mm = g.vm("LENGTH", g.to_world(off, "VECTOR"), out=1) * mmpu
-    fade = g.mn(g.mx(2.0 - off_mm / PHONG_MAX, 0.0), 1.0)
+    fade = g.mn(g.mx(2.0 - off_mm / PHONG_MAX, 0.0), 1.0) * st
     Pw = g.to_world(g.vm("ADD", Po, g.vm("SCALE", off, fade)), "POINT")
     x, y, z = (g.dot(Pw, e) * mmpu for e in ax)
     z_flat = g.dot(g.to_world(Po, "POINT"), ax[2]) * mmpu  # Phong lowers rims; outlines sit on the mesh
-    Np = g.vm("NORMALIZE", g.to_world(No, "NORMAL"))
-    nz = g.dot(Np, ax[2])
-    Hd = g.vm("NORMALIZE", g.vec(g.dot(Np, ax[0]), g.dot(Np, ax[1])))
+    Ng = g.vm("NORMALIZE", S(g, g.node("ShaderNodeNewGeometry", 0).outputs["True Normal"], 0))
+    Ns = g.vm("NORMALIZE", g.vm("ADD", g.vm("SCALE", Ng, 1.0 - st), g.vm("SCALE", Np, st)))
+    nz = g.dot(Ns, ax[2])
+    Hd = g.vm("NORMALIZE", g.vec(g.dot(Ns, ax[0]), g.dot(Ns, ax[1])))
     hx, hy = g.dot(Hd, ax[0]), g.dot(Hd, ax[1])
 
     # --- staircase: riser fraction r = 1 - nz^2, mirrored for down-facing ----------------
