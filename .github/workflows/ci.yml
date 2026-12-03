@@ -109,16 +109,16 @@ jobs:
             echo "tag $GITHUB_REF_NAME does not match extension version $version"; exit 1; }
 
       # Release assets: the packed SliceField.blend (append it, or put it in a local asset
-      # library) and the asset-library extension zip (Blender 5.3+).
+      # library together with the catalog file) and the asset-library extension zip (5.3+).
       - name: Build
         run: |
           ~/blender-4.2/blender -b --factory-startup --python-exit-code 1 \
-            --python tools/build_library.py -- --out build/SliceField
+            --python tools/build_library.py -- --out out/SliceField
           mkdir -p dist
-          cp build/SliceField/SliceField.blend dist/
+          cp out/SliceField/SliceField.blend out/SliceField/blender_assets.cats.txt dist/
           ~/blender-5.3/blender --command extension build --source-dir extension --output-dir dist
           ~/blender-5.3/blender --command extension validate dist/slicefield-*.zip
-          python3 tools/publish_library.py build/SliceField site --blender ~/blender-5.3/blender
+          python3 tools/publish_library.py out/SliceField site --blender ~/blender-5.3/blender
           cp library/LICENSE site/library/LICENSE.txt
 
       - uses: actions/upload-artifact@v4

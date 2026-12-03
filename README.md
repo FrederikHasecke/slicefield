@@ -23,9 +23,9 @@ included.
   with the URL `https://frederikhasecke.github.io/slicefield/library/`.
 - **Blender 4.2 to 5.1:** download `SliceField.blend` from the
   [latest release](https://github.com/FrederikHasecke/slicefield/releases/latest) and
-  *File → Append* it (*NodeTree → SliceField*), or put it in a folder and add that folder in
-  *Preferences → File Paths → Asset Libraries*. The file is self-contained: nothing else to
-  download.
+  *File → Append* it (*NodeTree → SliceField*); the file is self-contained. To use it as an
+  asset library, put it in a folder together with `blender_assets.cats.txt` from the same
+  release (the catalogs) and add that folder in *Preferences → File Paths → Asset Libraries*.
 
 The previews use the 3DBenchy by Daniel Norée and Paulo Kiefe of Creative Tools, public domain
 (CC0 1.0), from [3dbenchy.com](https://www.3dbenchy.com).
