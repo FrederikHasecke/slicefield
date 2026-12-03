@@ -76,6 +76,7 @@ path = library.build(tmp)
 
 # --- the file as shipped -----------------------------------------------------------------
 check(os.path.exists(os.path.join(tmp, library.CATS_FILE)), "catalog file written")
+check(not bpy.utils.blend_paths(), "self-contained: no external files (remote libraries download only the .blend)")
 bpy.ops.wm.read_homefile(use_empty=True)  # the build left SliceField.blend open
 with bpy.data.libraries.load(path, assets_only=True) as (src, _):
     assets = {"node_groups": list(src.node_groups), "materials": list(src.materials)}

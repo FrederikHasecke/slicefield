@@ -28,8 +28,9 @@ jobs:
           manifest-file: .release-please-manifest.json
 
       # A tag pushed with the workflow token does not trigger CI, so start the
-      # build (zips attached to the release) on the new tag explicitly.
-      - name: Build and attach the asset library and extension zips
+      # build (SliceField.blend and the extension zip attached to the release, the remote
+      # library published) on the new tag explicitly.
+      - name: Build and attach SliceField.blend and the extension zip
         if: ${{ steps.release.outputs.release_created }}
         env:
           GH_TOKEN: ${{ github.token }}

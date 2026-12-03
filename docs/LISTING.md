@@ -3,6 +3,22 @@
 Text for the upload form of the asset-library extension (`extension/`), pasted in by hand.
 Keep it in step with the asset and the README.
 
+## Before the first upload
+
+1. Pages: *Settings → Pages → Source: GitHub Actions* (the `pages` job in CI deploys there).
+2. A release is out and the library answers at the manifest's `remote_url`:
+   `blender -b -c asset_listing download https://frederikhasecke.github.io/slicefield/library/`
+   lists 10 assets. The reviewer installs the extension and needs the library online.
+3. Install `slicefield-<version>.zip` from that release in Blender 5.3 (drag and drop), check
+   the SliceField library shows in the Asset Browser and that dragging the modifier onto a
+   mesh works with Online Access on.
+4. Upload that zip at https://extensions.blender.org/submit/ (Blender ID). The manifest sets
+   name, tagline, licence (CC0-1.0), tags and Blender 5.3 minimum; paste the description
+   and notes below and add the images.
+
+Later releases change only the library on GitHub Pages; upload a new zip only when the
+manifest changes beyond its version.
+
 ## Description
 
 ```markdown
@@ -62,6 +78,7 @@ generate`. All assets are CC0 1.0.
 - No scripts: the assets contain no Python. The two drivers (scene unit scale, in the modifier
   and the shader group) are Averaged Value drivers with a Context Property variable, not
   Python expressions, so no scripts permission is declared.
-- The library file is built with Blender 4.2 from the generator in the repository
-  (tools/build_library.py) and also offered as a download for Blender 4.2-5.2.
+- SliceField.blend is self-contained (all data packed, no linked files). It is built with
+  Blender 4.2 from the generator in the repository (tools/build_library.py) and also
+  attached to each GitHub release for Blender 4.2-5.2.
 ```
