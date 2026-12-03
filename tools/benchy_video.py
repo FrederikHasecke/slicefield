@@ -1,11 +1,12 @@
 """The README video: from a plain mesh to a printed 3DBenchy, then every filament material swapped
 in. Composes the frames of tools/benchy_demo.py (shots clay, reveal, materials, macro) with
-Blender-style panels and captions, then encodes (needs Pillow and ffmpeg):
+Blender-style panels and captions, then encodes (needs Pillow, and ffmpeg with libsvtav1):
 
-    python3 tools/benchy_video.py [--dir out/benchy_video] [--fps 24] [--crf 24]
+    python3 tools/benchy_video.py [--dir out/benchy_video] [--fps 24] [--crf 20]
 
-Writes DIR/slicefield_video.mp4 and DIR/slicefield_preview.webp (12 s from the drop onwards as a
-loop, for where the video does not play). The panels are redrawn from the library's own names,
+Writes DIR/slicefield_video.mp4 (1080p) and DIR/slicefield_video.avif, the whole video as an
+animated AVIF at 1280 px for the README: AV1 keeps it small without the stale blocks an animated
+WebP leaves in a slowly moving background. The panels are redrawn from the library's own names,
 thumbnails and preset values, not captured from a running Blender.
 """
 import glob
@@ -25,8 +26,7 @@ argv = sys.argv[1:]
 arg = lambda k, d: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
 DIR = os.path.abspath(arg("--dir", os.path.join(ROOT, "out", "benchy_video")))
 FPS = int(arg("--fps", 24))
-CRF = arg("--crf", "24")
-PREVIEW_FPS = 12  # the WebP loop's frame rate; -frames:v counts its output frames
+CRF = arg("--crf", "20")
 W, H = 1920, 1080
 PREVIEWS = os.path.join(ROOT, "library", "previews")
 PLA_RED = (0.50, 0.015, 0.012)  # tools/benchy_demo.py FILAMENTS[0]: the PLA colour in the video
@@ -333,7 +333,6 @@ def build():
     for f in glob.glob(os.path.join(out, "*.png")):
         os.remove(f)
     n = [0]
-    marks = {}
 
     def emit(im):
         im.convert("RGB").save(os.path.join(out, f"{n[0]:05d}.png"), compress_level=1)
@@ -359,7 +358,6 @@ def build():
     pre = int(FPS * 1.75)
     total = pre + reveal + 6
     _, tile = asset_card(True)
-    marks["drop"] = n[0]
     for i in range(total):
         if i < pre:
             im = load("reveal", 0)
@@ -383,7 +381,6 @@ def build():
             caption(im, 2, "Drop SliceField on it", "Layer lines, perimeters, infill and seams, all in nodes: nothing to slice or bake")
         emit(im)
     # 3 Swap the filament: a different material in the modifier's Material field
-    marks["materials"] = n[0]
     for i in range(mats):
         a, b, t = sched[i]
         im = load("materials", i)
@@ -401,7 +398,6 @@ def build():
         caption(im, 3, f"Swap the filament: {cur}",
                 "Pick another SliceField material in the modifier: a drop-in swap on the same mesh")
         emit(im)
-    marks["materials_end"] = n[0]
     # 4 Render and get close
     for i in range(mac):
         im = load("macro", i)
@@ -415,27 +411,26 @@ def build():
                                      "3DBenchy by Creative Tools, CC0 (3dbenchy.com)"], last)
     for i in range(FPS * 3):
         emit(Image.blend(last, end, ease(i / 12)))
-    return out, n[0], marks
+    return out, n[0]
 
 
-def encode(out, marks):
+def encode(out):
     mp4 = os.path.join(DIR, "slicefield_video.mp4")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", os.path.join(out, "%05d.png"),
-                    "-c:v", "libx264", "-preset", "slow", "-crf", CRF, "-pix_fmt", "yuv420p",
-                    "-movflags", "+faststart", mp4], check=True)
-    # README loop from the composed frames (not the mp4, to avoid a second lossy pass): the drop,
-    # the layers printing up and the first material swaps
-    start, count = marks["drop"], min(FPS * 12, marks["materials_end"] - marks["drop"])
-    webp = os.path.join(DIR, "slicefield_preview.webp")
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-start_number", str(start),
-                    "-i", os.path.join(out, "%05d.png"), "-frames:v", str(count * PREVIEW_FPS // FPS),
-                    "-vf", f"fps={PREVIEW_FPS},scale=960:-1:flags=lanczos", "-loop", "0", "-quality", "80",
-                    "-compression_level", "6", "-preset", "picture", webp], check=True)
-    return mp4, webp
+                    "-c:v", "libx264", "-preset", "slow", "-crf", CRF, "-tune", "film",
+                    "-x264-params", "aq-mode=3", "-pix_fmt", "yuv420p", "-movflags", "+faststart", mp4],
+                   check=True)
+    # From the composed frames, not the mp4, to avoid a second lossy pass. 10 bit against banding
+    # in the dark backdrop.
+    avif = os.path.join(DIR, "slicefield_video.avif")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", os.path.join(out, "%05d.png"),
+                    "-vf", "scale=1280:-2:flags=lanczos,format=yuv420p10le", "-c:v", "libsvtav1",
+                    "-preset", "5", "-crf", "30", "-g", str(FPS * 10), avif], check=True)
+    return mp4, avif
 
 
 if __name__ == "__main__":
-    out, count, marks = build()
+    out, count = build()
     print("frames", count)
-    for p in encode(out, marks):
+    for p in encode(out):
         print(p, f"{os.path.getsize(p) / 1e6:.1f} MB")

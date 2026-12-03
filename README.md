@@ -40,7 +40,7 @@ The previews and the video use the 3DBenchy by Daniel Norée and Paulo Kiefe of 
    Properties*.
 5. **Render** in Cycles or EEVEE.
 
-![From a plain mesh to a printed 3DBenchy: drop SliceField on it, then swap filament materials in the modifier](docs/images/slicefield_preview.webp)
+![From a plain mesh to a printed 3DBenchy: drop SliceField on it, then swap filament materials in the modifier](docs/images/slicefield_video.avif)
 
 ## Features
 
