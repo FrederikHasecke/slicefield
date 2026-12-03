@@ -26,6 +26,7 @@ arg = lambda k, d: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
 DIR = os.path.abspath(arg("--dir", os.path.join(ROOT, "out", "benchy_video")))
 FPS = int(arg("--fps", 24))
 CRF = arg("--crf", "24")
+PREVIEW_FPS = 12  # the WebP loop's frame rate; -frames:v counts its output frames
 W, H = 1920, 1080
 PREVIEWS = os.path.join(ROOT, "library", "previews")
 PLA_RED = (0.50, 0.015, 0.012)  # tools/benchy_demo.py FILAMENTS[0]: the PLA colour in the video
@@ -427,8 +428,8 @@ def encode(out, marks):
     start, count = marks["drop"], min(FPS * 12, marks["materials_end"] - marks["drop"])
     webp = os.path.join(DIR, "slicefield_preview.webp")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-start_number", str(start),
-                    "-i", os.path.join(out, "%05d.png"), "-frames:v", str(count),
-                    "-vf", "fps=12,scale=960:-1:flags=lanczos", "-loop", "0", "-quality", "80",
+                    "-i", os.path.join(out, "%05d.png"), "-frames:v", str(count * PREVIEW_FPS // FPS),
+                    "-vf", f"fps={PREVIEW_FPS},scale=960:-1:flags=lanczos", "-loop", "0", "-quality", "80",
                     "-compression_level", "6", "-preset", "picture", webp], check=True)
     return mp4, webp
 
