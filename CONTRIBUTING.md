@@ -40,7 +40,8 @@ python3 tools/publish_library.py out/library out/site
 `http://127.0.0.1:8000/library/` as a remote asset library in Blender 5.2+, or check the
 listing with `blender -b -c asset_listing download http://127.0.0.1:8000/library/`. Each
 `.blend` in a remote library must be self-contained (textures packed): the build packs all
-data and the library test checks that nothing external is left.
+data and the library test checks that nothing external is left. A browser opening the library
+URL gets `tools/library_page.html`, filled with the assets from the listing.
 
 The thumbnails are renders: after a change to the look, re-render them on the GPU and commit
 them.
