@@ -6,7 +6,8 @@ and lighting presets.
         --stl 3DBenchy.stl --hdri-dir DIR --shot SHOT [--res 1280] [--samples 128] \
         [--frame N,N] [--out out/benchy_video] [--no-denoise] [--cpu]
 
-SHOT is one of clay, reveal, presets, macro, lighting or all. Frames go to OUT/frames/SHOT/ and
+SHOT is one of clay, reveal, presets, materials, macro, lighting or all. The README video
+(tools/benchy_video.py) uses clay, reveal, materials and macro. Frames go to OUT/frames/SHOT/ and
 existing ones are skipped, so an interrupted run resumes. --frame N,N renders only those frames of the
 shot (and overwrites them). DIR holds studio.exr, sunrise.exr, city.exr and courtyard.exr
 (Blender's bundled studio-light HDRIs in datafiles/studiolights/world, CC0 from Poly Haven). Render time and apply time go to
@@ -64,6 +65,12 @@ REVEAL_AZ = (70.0, 100.0)  # the clay shot ends at 70
 MACRO_AZ, MACRO_EL = 38.0, math.degrees(math.atan(0.3))  # first macro frame
 LIGHT_SLOW = 0.25  # orbit speed in the lighting shot, relative to the presets shot
 LIGHT_BLEND = 16  # frames of HDRI cross-fade
+# The materials shot: the library's filament materials in the modifier's Material field, each as
+# the asset ships (PLA in the reveal's red), back to PLA for the macro. MAT_HOLD frames each, a
+# MAT_WIPE-frame wipe across the hull between them.
+MATERIALS = ["PLA", "Silk PLA", "Matte PLA", "PETG", "Translucent PETG", "TPU", "ABS", "Carbon Fibre",
+             "Wood Fill", "PLA"]
+MAT_HOLD, MAT_WIPE = 34, 18
 LERP_KEYS = ("color", "roughness", "metallic", "subsurface", "transmission", "grain", "grain_size",
              "streak", "mottle", "glint")
 
@@ -234,6 +241,8 @@ WORLD = None
 FLOOR = None
 OBJ = None
 MAT = None  # the SliceField material the modifier assigns
+MOD = None  # the SliceField modifier
+LIB = None  # the built SliceField.blend
 images = {}
 light_rot = {}
 
@@ -322,6 +331,75 @@ def orbit():
 
 
 ORBIT = orbit()
+MATERIALS_N = len(MATERIALS) * MAT_HOLD + (len(MATERIALS) - 1) * MAT_WIPE
+
+
+def materials_orbit():
+    """Camera azimuth for the materials shot: from the last reveal frame once round to the first
+    macro frame, starting and ending at rest."""
+    n, ramp = MATERIALS_N, 24
+    steps = [ease(min(1, (f + 1) / ramp)) * ease(min(1, (n - 1 - f) / ramp)) for f in range(n - 1)]
+    cum = np.concatenate([[0.0], np.cumsum(steps)])
+    return (REVEAL_AZ[1] + (MACRO_AZ + 360 - REVEAL_AZ[1]) * cum / cum[-1]).tolist()
+
+
+def materials_schedule():
+    """(material, next material, wipe progress 0..1) for every frame of the materials shot."""
+    out = []
+    for k, name in enumerate(MATERIALS):
+        out += [(name, name, 0.0)] * MAT_HOLD
+        if k + 1 < len(MATERIALS):
+            out += [(name, MATERIALS[k + 1], ease((j + 1) / (MAT_WIPE + 1))) for j in range(MAT_WIPE)]
+    return out
+
+
+def wipe_material(a, b):
+    """Material a on the right of a vertical plane, b on its left, a thin light line on the plane.
+    Returns the material and its plane normal and offset value nodes."""
+    m = bpy.data.materials.new(f"Wipe {a.name} > {b.name}")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    groups = []
+    for src in (a, b):
+        look = library.look_of(src)
+        g = node(nt, "ShaderNodeGroup")
+        g.node_tree = look.node_tree
+        for i, s in enumerate(look.inputs):
+            if hasattr(s, "default_value"):
+                g.inputs[i].default_value = s.default_value
+        groups.append(g)
+    geo = node(nt, "ShaderNodeNewGeometry")
+    axis = node(nt, "ShaderNodeCombineXYZ", name="Axis")
+    cut = node(nt, "ShaderNodeValue", name="Cut")
+    dot = node(nt, "ShaderNodeVectorMath", operation="DOT_PRODUCT")
+    side = node(nt, "ShaderNodeMath", operation="LESS_THAN")
+    delta = node(nt, "ShaderNodeMath", operation="SUBTRACT")
+    absd = node(nt, "ShaderNodeMath", operation="ABSOLUTE")
+    band = node(nt, "ShaderNodeMath", operation="LESS_THAN")
+    band.inputs[1].default_value = 0.12  # mm, half the line width
+    line = node(nt, "ShaderNodeEmission")
+    line.inputs["Color"].default_value = (0.85, 0.92, 1.0, 1)
+    line.inputs["Strength"].default_value = 4.0
+    m1 = node(nt, "ShaderNodeMixShader")
+    m2 = node(nt, "ShaderNodeMixShader")
+    out = node(nt, "ShaderNodeOutputMaterial")
+    nt.links.new(geo.outputs["Position"], dot.inputs[0])
+    nt.links.new(axis.outputs[0], dot.inputs[1])
+    nt.links.new(dot.outputs["Value"], side.inputs[0])
+    nt.links.new(cut.outputs[0], side.inputs[1])
+    nt.links.new(dot.outputs["Value"], delta.inputs[0])
+    nt.links.new(cut.outputs[0], delta.inputs[1])
+    nt.links.new(delta.outputs[0], absd.inputs[0])
+    nt.links.new(absd.outputs[0], band.inputs[0])
+    nt.links.new(side.outputs[0], m1.inputs["Fac"])
+    nt.links.new(groups[0].outputs["Shader"], m1.inputs[1])
+    nt.links.new(groups[1].outputs["Shader"], m1.inputs[2])
+    nt.links.new(band.outputs[0], m2.inputs["Fac"])
+    nt.links.new(m1.outputs[0], m2.inputs[1])
+    nt.links.new(line.outputs[0], m2.inputs[2])
+    nt.links.new(m2.outputs[0], out.inputs["Surface"])
+    return m, axis, cut
 
 
 def reveal_material(obj):
@@ -410,6 +488,39 @@ def shoot_presets(timing):
         render("presets", i, total, timing)
 
 
+def shoot_materials(timing):
+    """Swap the material in the modifier's Material field, as a user picks another asset; the
+    wipe frames assign a material that shows the old and the new one either side of a plane."""
+    set_light(0)
+    apply_values(settings_values("PLA", FILAMENTS[0][2]))
+    mats = {"PLA": MAT}
+    for name in MATERIALS:
+        if name not in mats:
+            mats[name] = library.load(LIB, (), (library.material_name(name),))[1][0]
+    co = np.empty(len(OBJ.data.vertices) * 3, dtype=np.float32)
+    OBJ.data.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)  # world = local: ground() leaves the object at the origin, unrotated
+    sched, az = materials_schedule(), materials_orbit()
+    with open(os.path.join(OUT, "materials.json"), "w") as f:
+        json.dump(sched, f)
+    wipes = {}
+    for i, (a, b, t) in enumerate(sched):
+        set_camera(az[i], 17 + (MACRO_EL - 17) * i / (MATERIALS_N - 1), DIST)
+        if a == b:
+            library.set_input(MOD, "Material", mats[a])
+        else:
+            if (a, b) not in wipes:
+                wipes[(a, b)] = wipe_material(mats[a], mats[b])
+            m, axis, cut = wipes[(a, b)]
+            right = (math.cos(math.radians(az[i])), math.sin(math.radians(az[i])), 0.0)
+            axis.inputs[0].default_value, axis.inputs[1].default_value = right[:2]
+            proj = co @ np.array(right, dtype=np.float32)
+            cut.outputs[0].default_value = float(proj.min() - 1 + (proj.max() - proj.min() + 2) * t)
+            library.set_input(MOD, "Material", m)
+        OBJ.update_tag()
+        render("materials", i, MATERIALS_N, timing)
+
+
 def shoot_macro(timing):
     set_light(0)
     apply_values(settings_values("PLA", FILAMENTS[0][2]))
@@ -476,15 +587,17 @@ def main():
     if SHOT == "clay":
         return finish(timing)
     t = time.time()
-    global MAT
-    _, MAT = library.apply(OBJ, library.build_external(os.path.join(OUT, "library")))
+    global MAT, MOD, LIB
+    LIB = library.build_external(os.path.join(OUT, "library"))
+    MOD, MAT = library.apply(OBJ, LIB)
     bpy.context.view_layer.update()  # scene units: 1 unit = 1 mm after mm_scene()
     timing["apply_seconds"] = round(time.time() - t, 2)
     if SHOT in ("reveal", "all"):
         cut = reveal_material(OBJ)
         shoot_reveal(timing, cut)
         cut.outputs[0].default_value = 1000.0  # all sliced, no hot line, for the later shots
-    for name, fn in (("presets", shoot_presets), ("macro", shoot_macro), ("lighting", shoot_lighting)):
+    for name, fn in (("presets", shoot_presets), ("materials", shoot_materials), ("macro", shoot_macro),
+                     ("lighting", shoot_lighting)):
         if SHOT in (name, "all"):
             fn(timing)
     finish(timing)
