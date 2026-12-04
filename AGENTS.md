@@ -7,8 +7,13 @@
   Python never ships. `library/` holds the thumbnails and the CC0 notice, `extension/` the
   asset-library extension manifest (Blender 5.3+), `tools/` the dev scripts, `tests/` the
   Blender tests. Blender 4.2 minimum; no dependencies.
-- The built library is CC0, the code GPL-3.0-or-later. Nothing in the asset may need Python to
-  run: no Python drivers or scripts (drivers are Averaged Value with a Context Property).
+- **The product is the asset file and stays one: Geometry Nodes and shaders, no code.** Every
+  fix and feature goes into the node setup that `slicefield/` builds. Never add code that ships
+  or that a user runs: no add-on, operator, handler, script or Python driver (drivers are
+  Averaged Value with a Context Property). A mesh change on the user's side (remeshing, sharp
+  edges, smoothing angle, custom normals) is not a fix for something the asset renders wrong.
+  If a fix cannot be built from nodes, say so instead of adding code.
+- The built library is CC0, the code GPL-3.0-or-later.
 - `docs/DESIGN.md` holds the model: read it before changing the shader or the
   modifier. Known limitations and planned work are GitHub issues. `CONTRIBUTING.md` is the
   contributor guide; the README is for users.

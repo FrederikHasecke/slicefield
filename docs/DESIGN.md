@@ -66,6 +66,15 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    Subdivision or Weighted Normal above it count), so layer lines on low-poly smooth meshes
    come out round. Phong tessellation is only C0, so on very coarse meshes layer lines can kink
    slightly at triangle edges, and the silhouette stays polygonal.
+   On shallow slopes both fade to the facet: from a 25° slope (of the smooth normal) down to 5°
+   the Phong offset goes to zero and the normal that sets the staircase (riser share, wall
+   direction, tread width) goes to the true face normal, by a smoothstep in sin(slope). A
+   height error `e` moves a step by `e / tan(slope)` across the surface, ten times `e` at 6°,
+   and on CAD meshes the smooth normals of long sliver faces lean towards a filleted edge
+   (Phong offsets up to half a layer on the 3DBenchy's roof), which bent the steps there. The
+   facets of a CAD mesh lie on the surface, so their steps come out straight. On shallow tops
+   of low-poly smooth meshes (a UV sphere's polar cap) the steps follow the facets instead of
+   the round surface, as a slicer slicing that mesh would.
 10. **Look group and materials:** the whole graph is one shader group, *SliceField Look*, with
    the settings as inputs in panels and the full shader, base colour, roughness, the final
    world-space normal and the classification masks as outputs. Each filament material is that

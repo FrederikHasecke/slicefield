@@ -35,6 +35,10 @@ SEAM_ZIT = 0.04  # mm, its height, scaled by Relief Strength
 PHONG = 0.75  # standard Phong tessellation shape factor
 PHONG_MAX = 0.25  # mm; larger offsets fade out (smooth shading across a sharp CAD edge)
 PHONG_ATTRS = ("sf_phong_nn", "sf_phong_nm", "sf_phong_c")
+# deg; below the first slope the steps follow the facets, above the second the smooth surface.
+# On a shallow slope a height error h_e moves a step by h_e / tan(slope) across the surface, so
+# Phong offsets and smoothed normals blended in from a neighbouring fillet bend the steps.
+SMOOTH_SLOPE = (5.0, 25.0)
 
 # Outline modifier
 FLAT_NZ = 0.99999  # |n_z| above this (tilt < 0.26 deg): flat face, gets outline segments
