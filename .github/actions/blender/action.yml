@@ -1,0 +1,39 @@
+name: Blender
+description: >
+  The latest patch release of a Blender series in ~/blender-SERIES, cached. When
+  download.blender.org refuses the release listing, the last cached patch release is used.
+inputs:
+  series:
+    description: Blender series, e.g. 4.2
+    required: true
+outputs:
+  dir:
+    description: The Blender folder
+    value: ${{ steps.install.outputs.dir }}
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      shell: bash
+      run: echo "file=$(tools/ci_blender.sh resolve ${{ inputs.series }} || true)" >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/blender-${{ inputs.series }}
+        key: blender-${{ inputs.series }}-${{ steps.resolve.outputs.file || 'unresolved' }}
+        restore-keys: blender-${{ inputs.series }}-
+
+    - id: install
+      shell: bash
+      run: |
+        tools/ci_blender.sh install ${{ inputs.series }} ~/blender-${{ inputs.series }} \
+          "${{ steps.resolve.outputs.file }}"
+        echo "dir=$HOME/blender-${{ inputs.series }}" >> "$GITHUB_OUTPUT"
+
+    # only a resolved release is saved, so a fallback never caches under a wrong key
+    - if: steps.resolve.outputs.file != '' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/blender-${{ inputs.series }}
+        key: blender-${{ inputs.series }}-${{ steps.resolve.outputs.file }}
