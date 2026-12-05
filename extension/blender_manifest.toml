@@ -4,7 +4,7 @@
 schema_version = "1.0.0"
 
 id = "slicefield"
-version = "1.0.0"
+version = "1.0.1"
 name = "SliceField"
 tagline = "FDM 3D-print look: layer lines, perimeters, infill, seams"
 maintainer = "Frederik Hasecke"
