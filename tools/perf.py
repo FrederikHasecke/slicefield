@@ -27,6 +27,7 @@ from mathutils import Euler, Vector
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 from slicefield import library  # noqa: E402
+from slicefield.nodes import SUBSURFACE_MM  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 arg = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
@@ -235,7 +236,12 @@ def plain_material(sf_mat):
     p = m.node_tree.nodes["Principled BSDF"]
     p.inputs["Base Color"].default_value = look.inputs["Color"].default_value
     p.inputs["Roughness"].default_value = look.inputs["Roughness"].default_value
+    p.inputs["Metallic"].default_value = look.inputs["Metallic"].default_value
+    p.inputs["Transmission Weight"].default_value = look.inputs["Transmission"].default_value
     p.inputs["Subsurface Weight"].default_value = look.inputs["Subsurface"].default_value
+    # The look's subsurface scale and radius, so both do the same subsurface work
+    p.inputs["Subsurface Scale"].default_value = SUBSURFACE_MM * 1e-3 / bpy.context.scene.unit_settings.scale_length
+    p.inputs["Subsurface Radius"].default_value = (1.0, 1.0, 1.0)
     return m
 
 
