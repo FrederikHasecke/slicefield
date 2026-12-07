@@ -134,7 +134,8 @@ def cylinder(name, r, z0, z1, x=0.0, y=0.0, n=48):
 
 
 def dome():
-    """Hemisphere on the bed, low-poly and smooth-shaded: a near-flat curved top."""
+    """Hemisphere on the bed, low-poly and smooth-shaded: a near-flat curved top. The bisect
+    along the equator leaves a second ring of vertices and zero-height quads at the rim."""
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=24, radius=12.0)
     bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, 0),
@@ -308,9 +309,8 @@ def agrees(name, mis, what, known=None):
 
 OWN, LAYER = "the face's own outline", "the exact slice at the layer's mid-plane"
 CANDIDATES = "4 stored segments per face (nearest its centre and corners) miss the nearest outline edge"
-SLOPE = "a slicer cuts the slope below a flat top h/2 lower, (z - plane) / tan(slope) further out"
-SHEAR = "Object Info's location/rotation/scale cannot hold the shear of the world matrix"
-OPEN = "every edge of unwelded triangles is open, so every edge of a flat face is outline"
+DEGENERATE = "zero-height quads between the cap and the side hide the convex rim"
+SLOPE = "a slicer cuts a sloped wall next to a flat face at the layer's mid-plane, |z - plane| / tan(slope) off the face's edge"
 
 tmp = tempfile.mkdtemp()
 LIB = library.build(tmp)
@@ -322,12 +322,12 @@ sc.unit_settings.system, sc.unit_settings.scale_length = "METRIC", 0.001
 CASES = (
     (thin_wall, None, None),
     (lambda: parented("parented", 0.0), None, None),  # non-uniform scale, no shear
-    (dome, CANDIDATES, CANDIDATES),  # the 48-gon bottom on the bed
+    (dome, DEGENERATE, DEGENERATE),  # the 48-gon bottom on the bed, behind zero-height quads
     (islands, CANDIDATES, CANDIDATES),  # the 64-gon cylinder cap, the holed box top
     (frustum, CANDIDATES, SLOPE),  # 45 degree cone; its 48-gon top
     (lambda: ramp("ramp45", 45.0, 5.0), CANDIDATES, SLOPE),
     (lambda: ramp("ramp10", 10.0, 2.5), CANDIDATES, SLOPE),
-    (lambda: parented("sheared", 30.0), SHEAR, SHEAR),  # the child turned under the scaled parent
+    (lambda: parented("sheared", 30.0), None, None),  # the child turned under the scaled parent
 )
 for make, known_own, known_layer in CASES:
     ob = make()
@@ -340,15 +340,15 @@ for make, known_own, known_layer in CASES:
               "dome: no outline data on the curved top, however flat near the pole")
     ev.to_mesh_clear()
 
-# Unwelded triangles, smooth-shaded: each one shades as its own facet. The modifier's Merge
-# by Distance welds them, after it has found the outline.
+# Unwelded triangles, smooth-shaded: each one shades as its own facet. The modifier welds them
+# before it looks for the outline, and keeps the facets.
 ob = soup()
 co = np.empty(len(ob.data.vertices) * 3)
 ob.data.vertices.foreach_get("co", co)
 n_in, n_weld = len(ob.data.vertices), len(np.unique(co.reshape(-1, 3).round(6), axis=0))
 ev, me, own, layer = part(ob)
-agrees("soup", own, OWN, OPEN)
-agrees("soup", layer, LAYER, OPEN)
+agrees("soup", own, OWN)
+agrees("soup", layer, LAYER)
 co = np.empty(len(me.vertices) * 3)
 me.vertices.foreach_get("co", co)
 check(len(np.unique(co.reshape(-1, 3).round(6), axis=0)) == len(me.vertices),
@@ -360,7 +360,7 @@ fn = fn.reshape(-1, 3)
 lp = np.repeat(np.arange(len(me.polygons)), [p.loop_total for p in me.polygons])
 side = np.abs(fn[lp, 2]) <= FLAT_NZ
 dev = np.degrees(np.arccos(np.clip((cn[side] * fn[lp[side]]).sum(1), -1, 1)))
-print(f"soup: shading after the weld: {(dev > 1).mean():.0%} of the non-flat corners smooth across "
-      f"the former facet edges (up to {dev.max():.0f} deg off the facet normal; 0 deg before)")
+check(dev.max() < 1.0, f"soup: facets kept after the weld (corner normals up to {dev.max():.2f} deg "
+      "off the facet normal)")
 ev.to_mesh_clear()
 print("MODELS TEST PASSED")
