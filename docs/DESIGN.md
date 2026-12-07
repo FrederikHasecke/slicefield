@@ -59,7 +59,10 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    splitting adds rim vertices that only the flat side has, and on a smooth-shaded mesh their
    normals would alternate with the shared ones (a sawtooth along the rim). Against an exact
    slice of a plate with a hole and a boss, perimeter and infill fall on the same side on 99.9 %
-   of the flat area (`tests/test_library.py`).
+   of the flat area (`tests/test_library.py`). The search runs in object space, so under a
+   non-uniform object scale the edge nearest in the print frame can be missing: with the plate
+   stretched in Y by its object scale, 99.95 % agree at 1.25×, 99.82 % at 2×, 99.71 % at 4× and
+   99.29 % at 10×. Accepted: reading the scale would re-run the modifier on every move.
 4. **Slopes use the slope.** Off flat faces the tread is a band between two risers, `h·a/√r`
    wide, and the distance to its outline is `τ·h·a/√r` (τ: position across the band). This is
    exact on a straight slope; on near-flat curved tops, where the band is wide and the slope
