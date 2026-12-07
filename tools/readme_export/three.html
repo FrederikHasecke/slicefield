@@ -16,6 +16,15 @@ hdr.mapping = THREE.EquirectangularReflectionMapping;
 // three.js and Blender put the equirectangular seam half a turn apart
 scene.environment = new THREE.PMREMGenerator(r).fromEquirectangular(hdr).texture; scene.environmentRotation.y = Math.PI;
 scene.add(gltf.scene);
+// README variants for transmissive filaments (web.py): side=1 double-sided, att=<mm> with attc=r,g,b
+// a colour that deepens with depth (KHR_materials_volume attenuation), env=1 the HDRI behind the part
+// (set once the part shows against the flat background, below)
+gltf.scene.traverse(o => {
+  if (!o.isMesh || !(o.material.transmission > 0)) return;
+  if (q.get("side")) o.material.side = THREE.DoubleSide;
+  if (q.get("att")) { o.material.attenuationColor.setRGB(...q.get("attc").split(",").map(Number)); o.material.attenuationDistance = +q.get("att"); }
+  o.material.needsUpdate = true;
+});
 // The HDRI's softboxes, as in Cycles: suns, their shadows blurred to the softbox size
 gltf.scene.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
 const sphere = new THREE.Box3().setFromObject(gltf.scene).getBoundingSphere(new THREE.Sphere()), MAP = 2048;
@@ -39,9 +48,10 @@ for (; tries < 20 && drawn < 0.01 * W * H; tries++) {
   gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); drawn = 0;
   for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - BG) + Math.abs(px[i + 1] - BG) + Math.abs(px[i + 2] - BG) > 12) drawn++;
 }
+if (q.get("env")) { scene.background = hdr; scene.backgroundRotation.y = Math.PI; r.render(scene, camera); }
 const info = gl.getExtension("WEBGL_debug_renderer_info");
 await fetch("/save?name=renderer.txt", { method: "POST", body: gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) });
 const blob = await new Promise(res => r.domElement.toBlob(res, "image/png"));
-await fetch(`/save?name=threejs_${slug}_${camera.name.toLowerCase()}.png`, { method: "POST", body: blob });
+await fetch(`/save?name=threejs_${slug}_${camera.name.toLowerCase()}${q.get("v") ? "_" + q.get("v") : ""}.png`, { method: "POST", body: blob });
 document.title = "done";
 </script></body></html>
