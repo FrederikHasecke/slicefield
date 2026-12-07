@@ -15,17 +15,32 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    `floor(z/h)` (riser) and `floor(z/h ∓ 0.5)` (tread). With `Z_EPS = 0.02 mm`, CAD heights
    in multiples of 0.05 mm sit ≥0.1 layer from any boundary, which avoids layer-parity
    flicker on flat CAD faces.
-2. **Frame and units.** Everything is in world space: the bed is world Z = 0, the build
-   direction world +Z, so a part prints the way it stands in the scene. Millimetres come from
-   the active scene's unit scale through a driver on a Value node, in the look group and in the
-   modifier: a Context Property variable (*Active Scene*) in an *Averaged Value* driver, so no
-   Python runs and the driver still works after the asset is appended into another file.
+2. **Print frame and units.** The part is sliced in its own frame: object space, stretched by
+   the object's scale per axis (the lengths of the object-to-world matrix's columns, so a point
+   maps as `K p` and a normal as `n / K`). The build direction is local +Z and the bed the
+   part's lowest point, which the modifier stores in the z of `sf_center`. A part prints as its
+   mesh lies, and the layers move with it however the object or its parents move. Exact for
+   any object transform; under a parent that is rotated against a non-uniformly scaled child
+   (shear) the layer height is approximate. Deforming meshes (armature, shape keys) are sliced
+   as they are deformed, so their layers move over the surface; holding them would take the
+   rest position and normal per pixel. The look's final normal goes back to world space for
+   the BSDF.
+   The modifier reads neither the object's transform nor a driver, so it depends on the mesh
+   alone and moving or animating the object never re-runs it: any driver on its node group,
+   even one to a constant scene property, re-runs it on every frame. Applying it bakes the same
+   object-space data into the mesh, so an applied part keeps its look. Millimetres come from
+   the active scene's unit scale through a driver on a Value node in the look group: a Context
+   Property variable (*Active Scene*) in an *Averaged Value* driver, so no Python runs and the
+   driver still works after the asset is appended into another file.
 3. **Outlines of flat tops come from the modifier.** A tread needs the distance to its layer's
    outline (perimeter bands vs infill). On a flat face (`|n_z| > 0.99999`) that outline is the
    face's own convex edges: the modifier takes the edges of flat faces that turn convex by more
    than 8° (or are open), so the foot of a boss on a top face, a concave edge, is not one, as in
    a slicer. It splits each flat triangle 4^k ways, k from its longest edge, until edges are
-   below 3 mm, and stores on every flat face the outline edges nearest its centre and its three
+   below 3 mm. The modifier has no units (see 2), so it takes object units as millimetres for a
+   part over 1 unit and as metres otherwise, and keeps the split between 1/8 and 1/64 of the
+   part's size, so a wrong guess (an unapplied object scale, a cm or inch scene) costs or
+   loses little. It stores on every flat face the outline edges nearest its centre and its three
    corners (four segments, 8 face attributes). The nearest-edge search stretches Z by 10⁴, so
    only outlines of the face's own height compete. The shader takes the nearest of the four in
    XY per pixel and ignores a segment more than h/2 above or below the pixel's unsmoothed
@@ -43,7 +58,7 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
 5. **Variation:** per-layer wall relief (flow banding) and per-road tread relief come
    from white noise keyed on layer and road index. Bed contact
    (`j=0`, facing down) is flat. Elevated undersides get deeper, rounder "bridge" roads.
-6. **Seam:** the modifier stores the part's bounding-box centre; the seam of each layer sits
+6. **Seam:** the modifier stores the part's bounding-box centre (x, y); the seam of each layer sits
    where the wall crosses the ray from there at angle φ (+Y, the back; or a white-noise angle
    per layer with Random Seam) and faces along it, so the ray leaving a loop marks one seam per
    loop it crosses. A loop the ray misses gets none. Walls within R of the seam tilt their

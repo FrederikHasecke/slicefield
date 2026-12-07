@@ -89,8 +89,9 @@ def build(folder):
     mod = modifier_group(mats[DEFAULT_PRESET])
     mark(mod, "SliceField",
          "Makes a mesh look FDM 3D printed: layer lines, perimeters and infill on flat tops, "
-         "seams. Pick a filament material in the modifier. Bed = world Z 0, built along +Z, "
-         f"millimetres from the scene's unit scale. (SliceField {version()})",
+         "seams. Pick a filament material in the modifier. Built along the object's +Z from its "
+         "lowest point, the layers stay on the part when it moves; millimetres from the scene's "
+         f"unit scale. (SliceField {version()})",
          ("3D print", "FDM", "material"))
     for p, mat in mats.items():
         mark(mat, "SliceField/Filaments",

@@ -39,6 +39,8 @@ jobs:
         blender: ["4.2", "5.2", "5.3"]  # oldest supported, current LTS, latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the library test builds the last release's asset from its tag
 
       - name: Blender libraries
         run: |

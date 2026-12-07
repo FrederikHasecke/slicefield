@@ -1,14 +1,14 @@
 """The SliceField modifier: a Geometry Nodes group that prepares a mesh for the look.
 
 It stores, on every flat face, the outline segments of that face's layer nearest to it
-(split to SPLIT_MM first, so a few segments per face cover it), the object's centre for the
-seam, and the per-corner Phong data; it marks the outline edges sharp and assigns the
-material. Works in world space: bed = world Z 0, build direction = world +Z.
+(split to SPLIT_MM first, so a few segments per face cover it), the part's centre for the
+seam and its lowest point (the bed), and the per-corner Phong data; it marks the outline edges
+sharp and assigns the material. Works in object space (build direction = local +Z) and
+reads nothing of the object's transform, so moving or animating the object never re-runs it.
 """
 import bpy
 
-from .nodes import (CONVEX_MIN, FLAT_NZ, MAX_LEVEL, NCAND, PHONG_ATTRS, SPLIT_MM, ZSEP, layout,
-                    scale_driver)
+from .nodes import CONVEX_MIN, FLAT_NZ, MAX_LEVEL, NCAND, PHONG_ATTRS, SPLIT_DIV, SPLIT_MM, ZSEP, layout
 
 MODIFIER_GROUP = "SliceField"
 
@@ -56,12 +56,6 @@ def modifier_group(material):
         feed(n.inputs[1], b)
         return n.outputs["Value" if op in ("DISTANCE", "DOT_PRODUCT", "LENGTH") else "Vector"]
 
-    def neg(v):
-        n = node("ShaderNodeVectorMath", operation="SCALE")
-        feed(n.inputs[0], v)
-        n.inputs["Scale"].default_value = -1.0
-        return n.outputs["Vector"]
-
     def on_domain(domain, dtype, v):
         n = node("GeometryNodeFieldOnDomain", domain=domain, data_type=dtype)
         feed(_in(n, "Value"), v)
@@ -87,32 +81,22 @@ def modifier_group(material):
         feed(_in(n, "Value"), v)
         return n.outputs["Geometry"]
 
-    def transform(geo, translation=None, rotation=None, scale=None):
-        """Transform Geometry by components (4.2 has no matrix mode)."""
-        n = node("GeometryNodeTransform")
-        feed(n.inputs["Geometry"], geo)
-        for name, v in (("Translation", translation), ("Rotation", rotation), ("Scale", scale)):
-            if v is not None:
-                feed(n.inputs[name], v)
-        return n.outputs[0]
-
     gi = node("NodeGroupInput")
-    oi = node("GeometryNodeObjectInfo", transform_space="ORIGINAL")
-    L.new(node("GeometryNodeSelfObject").outputs[0], oi.inputs["Object"])
-    loc, rot, scl = oi.outputs["Location"], oi.outputs["Rotation"], oi.outputs["Scale"]
-    W = transform(gi.outputs["Geometry"], loc, rot, scl)  # world space
-
-    def to_object(geo):
-        """Back to object space: undo translation, rotation and scale, in that order."""
-        inv = node("FunctionNodeInvertRotation")
-        L.new(rot, inv.inputs[0])
-        geo = transform(geo, translation=neg(loc))
-        geo = transform(geo, rotation=inv.outputs[0])
-        return transform(geo, scale=vmath("DIVIDE", (1.0, 1.0, 1.0), scl))
-
-    sv = node("ShaderNodeValue", label="Scene unit scale (driver)", name="Unit Scale")
-    scale_driver(sv.outputs[0])
-    split = math_("DIVIDE", SPLIT_MM * 1e-3, sv.outputs[0])  # SPLIT_MM in scene units
+    # Object space, and no driver: the modifier depends on the mesh alone, so moving or
+    # animating the object never re-runs it (any driver on the group would, every frame).
+    W = gi.outputs["Geometry"]
+    bb = node("GeometryNodeBoundBox")
+    feed(bb.inputs[0], W)
+    size = node("ShaderNodeSeparateXYZ")
+    L.new(vmath("SUBTRACT", bb.outputs["Max"], bb.outputs["Min"]), size.inputs[0])
+    # The split size in object units, without units or scale (no driver, no transform): SPLIT_MM
+    # in millimetres if the part is over 1 unit, else in metres, kept within 1/SPLIT_DIV of
+    # the part's size so a wrong guess (object scale, cm or inch scenes) costs or loses little.
+    maxdim = math_("MAXIMUM", math_("MAXIMUM", size.outputs[0], size.outputs[1]), size.outputs[2])
+    mm = math_("GREATER_THAN", maxdim, 1.0)
+    guess = math_("MULTIPLY", SPLIT_MM * 1e-3, math_("ADD", 1.0, math_("MULTIPLY", mm, 999.0)))
+    split = math_("MINIMUM", math_("MAXIMUM", guess, math_("DIVIDE", maxdim, SPLIT_DIV[1])),
+                  math_("DIVIDE", maxdim, SPLIT_DIV[0]))
 
     nz = node("ShaderNodeSeparateXYZ")
     L.new(node("GeometryNodeInputNormal").outputs[0], nz.inputs[0])
@@ -189,16 +173,22 @@ def modifier_group(material):
     j2 = node("GeometryNodeJoinGeometry")
     L.new(out, j2.inputs[0])
     L.new(R, j2.inputs[0])
-    bb = node("GeometryNodeBoundBox")
-    feed(bb.inputs[0], W)
+    # x, y: the centre of the bounding box (seam); z: its bottom, the bed
     mid = node("ShaderNodeVectorMath", operation="SCALE")
     feed(mid.inputs[0], vmath("ADD", bb.outputs["Min"], bb.outputs["Max"]))
     mid.inputs["Scale"].default_value = 0.5
-    geo = store(j2.outputs[0], "sf_center", "FLOAT_VECTOR", "POINT", mid.outputs[0])
+    cxy, bmin = node("ShaderNodeSeparateXYZ"), node("ShaderNodeSeparateXYZ")
+    L.new(mid.outputs[0], cxy.inputs[0])
+    L.new(bb.outputs["Min"], bmin.inputs[0])
+    cb = node("ShaderNodeCombineXYZ")
+    L.new(cxy.outputs[0], cb.inputs[0])
+    L.new(cxy.outputs[1], cb.inputs[1])
+    L.new(bmin.outputs[2], cb.inputs[2])
+    geo = store(j2.outputs[0], "sf_center", "FLOAT_VECTOR", "POINT", cb.outputs[0])
     mg = node("GeometryNodeMergeByDistance")
     feed(mg.inputs["Geometry"], geo)
     feed(mg.inputs["Distance"], math_("MULTIPLY", split, 1e-5))
-    geo = to_object(mg.outputs[0])
+    geo = mg.outputs[0]
 
     # Phong data on the final mesh: per corner n n^T (diagonal, off-diagonal) and (p.n) n.
     nrm = node("GeometryNodeInputNormal").outputs[0]

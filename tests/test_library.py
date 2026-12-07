@@ -1,15 +1,21 @@
 """Blender test of the asset library: build it, append the modifier into a fresh file as a
-user would, and check what the modifier stores against an exact slice of the mesh.
+user would, and check what the modifier stores against an exact slice of the mesh; that the
+layers stay on a part that moves, turns or is parented, without re-running the modifier; and
+that a copy of the last release's asset in a user's file keeps working next to the new one.
 
     blender -b --factory-startup --python-exit-code 1 --python tests/test_library.py
 """
 import math
 import os
+import statistics
+import subprocess
 import sys
 import tempfile
+import time
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
@@ -18,6 +24,7 @@ from slicefield.look import LOOK_GROUP  # noqa: E402
 from slicefield.nodes import CLAMP, FILAMENT_PRESETS, NCAND, PHONG_ATTRS, Z_EPS  # noqa: E402
 from slicefield.outline import MODIFIER_GROUP  # noqa: E402
 
+OLD_RELEASE = "v1.0.1"  # world-space asset; users' files hold copies of it
 H = 0.2
 SPACING = 0.44 - H * (1 - math.pi / 4)  # default line width
 BAND = 2 * SPACING  # default 2 perimeters
@@ -59,10 +66,11 @@ def attr(me, name, dim):
     return out.reshape(-1, dim) if dim == 3 else out
 
 
-def world_tris(me, W):
+def print_tris(me, K, bed):
+    """Triangles in the print frame: object space minus the bed height, times the object's scale."""
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3) @ W[:3, :3].T + W[:3, 3]
+    co = (co.reshape(-1, 3) - (0, 0, bed)) * K
     me.calc_loop_triangles()
     tri = np.empty(len(me.loop_triangles) * 3, np.int64)
     me.loop_triangles.foreach_get("vertices", tri)
@@ -100,10 +108,13 @@ for kw, op in ((dict(vertices=48, radius=5, depth=10, location=(4, 0, 2)), "DIFF
     bpy.ops.object.modifier_apply(modifier=mod.name)
     bpy.data.objects.remove(cut)
 bpy.ops.object.shade_smooth()  # smooth-shaded CAD edges must not break the outline
-plate.location.x = 40.0  # anywhere on the bed, turned: the modifier works in world space
+plate.location.x = 40.0  # anywhere, turned: the modifier works in object space
 plate.rotation_euler.z = math.radians(30)
 bpy.context.view_layer.update()
-V0, _ = world_tris(plate.data, np.array(plate.matrix_world))
+K = np.array(plate.scale)  # the print frame keeps the object's scale (30, 24, 4)
+co = np.array([v.co for v in plate.data.vertices])
+BED = co[:, 2].min()  # the part's lowest point
+V0, _ = print_tris(plate.data, K, BED)
 
 mod, mat = library.apply(plate, path, "Silk PLA")
 dg = bpy.context.evaluated_depsgraph_get()
@@ -118,16 +129,16 @@ check(abs(look.inputs["Metallic"].default_value - 0.7) < 1e-6, "Silk PLA preset 
 stored = [f"sf_s{i}{e}" for i in range(NCAND) for e in "ab"] + ["sf_flat", "sf_center", *PHONG_ATTRS]
 check(all(a in me.attributes for a in stored), "modifier stores outline segments, centre and Phong data")
 
-# drivers: unit scale from the active scene, no Python expressions (asset needs no scripts)
-for ng in (look.node_tree, mod.node_group):
-    drv = ng.animation_data.drivers
-    check(all(d.driver.type == "AVERAGE" for d in drv) and len(drv) == 1, f"{ng.name}: one non-Python driver")
+# drivers: unit scale from the active scene, no Python expressions (asset needs no scripts).
+# None on the modifier: any driver there re-runs it on every frame.
+drv = look.node_tree.animation_data.drivers
+check(all(d.driver.type == "AVERAGE" for d in drv) and len(drv) == 1, "look: one non-Python driver")
+check(not (mod.node_group.animation_data and mod.node_group.animation_data.drivers), "modifier: no driver")
 check(abs(look.node_tree.nodes["Unit Scale"].outputs[0].default_value - 0.001) < 1e-9,
       "look reads the scene unit scale (0.001)")
 
 # --- outline distance on flat faces vs an exact slice at each tread's layer plane --------
-W = np.array(plate.matrix_world)
-T, poly = world_tris(me, W)
+T, poly = print_tris(me, K, BED)
 flat = attr(me, "sf_flat", 1)[poly] > 0.5
 check(flat.mean() > 0.3, f"flat faces carry outline data ({flat.mean():.0%} of triangles)")
 T, poly = T[flat], poly[flat]
@@ -140,7 +151,7 @@ f = poly[k]
 mm = 1.0  # 1 unit = 1 mm
 best = np.full(n, np.inf)
 for i in range(NCAND):
-    A, B = attr(me, f"sf_s{i}a", 3)[f] * mm, attr(me, f"sf_s{i}b", 3)[f] * mm
+    A, B = ((attr(me, f"sf_s{i}{e}", 3)[f] - (0, 0, BED)) * K * mm for e in "ab")
     far = np.abs(A[:, 2] - p[:, 2]) > 0.5 * H
     best = np.minimum(best, seg_dist(p[:, :2], A[:, :2], B[:, :2]) + far * 1000.0)
 best = np.minimum(best, CLAMP)
@@ -156,12 +167,135 @@ for j in np.unique(jt):
         exact[sel] = np.minimum(d, CLAMP)
 mis = (best < BAND) != (exact < BAND)
 check(mis.mean() < 0.001, f"perimeter/infill as in an exact slice on {1 - mis.mean():.2%} of flat area")
-check(np.allclose(attr(me, "sf_center", 3)[0], (V0.min((0, 1)) + V0.max((0, 1))) / 2, atol=0.01),
-      "seam centre = world bounding-box centre")
+lo, hi = co.min(0), co.max(0)
+check(np.allclose(attr(me, "sf_center", 3)[0], [*(lo[:2] + hi[:2]) / 2, lo[2]], atol=1e-5),
+      "sf_center = object-space bounding-box centre (seam), its z the lowest point (bed)")
 ev.to_mesh_clear()
 
 # --- the look group's outputs work in a user's own material ------------------------------
 outs = {s.name for s in look.node_tree.interface.items_tree if s.item_type == "SOCKET" and s.in_out == "OUTPUT"}
 check({"Shader", "Base Color", "Roughness", "Normal", "Wall", "Perimeter", "Seam", "Outline Map"} <= outs,
       "look group outputs for user materials")
+
+# --- the layers stay on the part: Diagnostic View with the camera parented to the part -----
+diag = look.inputs["Diagnostic View"]
+diag.default_value = 1.0  # emission only: independent of the lights and the world
+cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+sc.collection.objects.link(cam)
+sc.camera, cam.data.lens, cam.data.clip_start = cam, 50, 0.1
+target = plate.matrix_world @ Vector((9.5 / 30, 0.0, 0.5))  # the hole's rim on the top
+eye = target + Vector((0.6, -0.5, 0.8)).normalized() * 14
+cam.location, cam.rotation_euler = eye, (target - eye).to_track_quat("-Z", "Y").to_euler()
+bpy.context.view_layer.update()
+cam.parent, cam.matrix_parent_inverse = plate, plate.matrix_world.inverted()
+sc.render.engine = "CYCLES"
+sc.cycles.device, sc.cycles.samples, sc.cycles.seed = "CPU", 4, 0
+sc.cycles.use_denoising = sc.cycles.use_adaptive_sampling = False
+sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 120, 90, 100
+sc.render.threads_mode, sc.render.threads = "FIXED", int(os.environ.get("SF_THREADS", 2))
+sc.view_settings.view_transform = "Standard"
+
+
+def diag_render(name):
+    sc.render.filepath = os.path.join(tmp, name + ".png")
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(sc.render.filepath)
+    a = np.array(img.pixels[:], np.float32).reshape(90, 120, 4)[..., :3]
+    bpy.data.images.remove(img)
+    return a
+
+
+rest = diag_render("rest")
+check((rest.max(-1) > 0.5).mean() > 0.5, "diagnostic render shows the part")
+pose = plate.matrix_world.copy()
+hinge = bpy.data.objects.new("Hinge", None)
+sc.collection.objects.link(hinge)
+hinge.location, hinge.rotation_euler = (-20.0, 15.0, 30.0), (0.4, -0.7, 1.1)
+for how in ("moved by half a layer and tilted", "parented to a turned empty"):
+    if how.startswith("moved"):
+        plate.location.z += 0.5 * H
+        plate.rotation_euler.x = math.radians(20)
+    else:
+        plate.parent = hinge
+    bpy.context.view_layer.update()
+    a = diag_render(how.split()[0])
+    changed = (np.abs(a - rest).max(-1) > 0.1).mean()
+    check(changed < 0.002, f"layers stay on the part {how}: {changed:.2%} of pixels change")
+plate.parent = None
+plate.matrix_world = pose
+diag.default_value = 0.0
+
+# --- a transform-only animation does not re-run the modifier ---------------------------
+for f, loc, rz in ((1, (40, 0, 0), 30), (12, (80, 20, 10), 120)):
+    plate.location, plate.rotation_euler = loc, (0, 0, math.radians(rz))
+    plate.keyframe_insert("location", frame=f)
+    plate.keyframe_insert("rotation_euler", frame=f)
+sc.frame_set(1)
+runs, times = set(), []
+for f in range(2, 13):
+    t0 = time.perf_counter()
+    sc.frame_set(f)
+    times.append(time.perf_counter() - t0)
+    ev = plate.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    runs.add(ev.modifiers[mod.name].execution_time)
+check(len(runs) == 1, f"moving the part re-runs the modifier on {len(runs) - 1 or 0} of 11 frames "
+      f"(frame change {statistics.median(times) * 1e3:.2f} ms, modifier {max(runs) * 1e3:.1f} ms)")
+plate.animation_data_clear()
+
+# --- a user's file with the last release's asset: it keeps working next to the new one ---
+old = os.path.join(tmp, "old")
+src = subprocess.run(["git", "-C", REPO, "archive", OLD_RELEASE,
+                      "slicefield", "tools", "extension", "library"],
+                     capture_output=True, check=True).stdout
+os.makedirs(old)
+subprocess.run(["tar", "-x", "-C", old], input=src, check=True)
+subprocess.run([bpy.app.binary_path, "-b", "--factory-startup", "--python-exit-code", "1",
+                "--threads", os.environ.get("SF_THREADS", "2"), "--python",
+                os.path.join(old, "tools", "build_library.py"), "--", "--out", os.path.join(old, "out")],
+               check=True, capture_output=True)
+old_path = os.path.join(old, "out", library.BLEND)
+
+
+def stored(obj):
+    m = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+    out = {n: attr(m, n, 3) for n in ("sf_s0a", "sf_center", PHONG_ATTRS[2])}
+    obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh_clear()
+    return out
+
+
+bpy.ops.wm.read_homefile(use_empty=True)
+sc = bpy.context.scene
+sc.unit_settings.system, sc.unit_settings.scale_length = "METRIC", 0.001
+bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=6, depth=5, location=(30, 10, 2.5),
+                                    rotation=(0, 0, 0.5))
+part = bpy.context.object
+with bpy.data.libraries.load(old_path, assets_only=True) as (src, dst):
+    dst.node_groups, dst.materials = [MODIFIER_GROUP], [library.material_name("PLA")]
+old_mod = part.modifiers.new(MODIFIER_GROUP, "NODES")
+old_mod.node_group = dst.node_groups[0]
+library.set_input(old_mod, "Material", dst.materials[0])
+before = stored(part)
+user = os.path.join(tmp, "user.blend")
+bpy.ops.wm.save_as_mainfile(filepath=user)
+name = part.name
+bpy.ops.wm.open_mainfile(filepath=user)
+part = bpy.data.objects[name]
+old_mod, old_mat = part.modifiers[MODIFIER_GROUP], bpy.data.materials[library.material_name("PLA")]
+check(all(np.array_equal(v, stored(part)[k]) for k, v in before.items()),
+      f"a file with the {OLD_RELEASE} asset reopens with the same modifier output")
+bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=6, depth=5, location=(60, 10, 2.5))
+new_part = bpy.context.object
+groups, mats = library.load(path, (MODIFIER_GROUP,), (library.material_name("PLA"),))
+new_mod = new_part.modifiers.new(MODIFIER_GROUP, "NODES")
+new_mod.node_group = groups[0]
+library.set_input(new_mod, "Material", mats[0])
+check(groups[0] != old_mod.node_group and mats[0] != old_mat,
+      f"the new asset comes in next to the old copy ({groups[0].name}, {mats[0].name})")
+check(all(np.array_equal(v, stored(part)[k]) for k, v in before.items()),
+      "the old copy's modifier output is unchanged by the new asset")
+old_look = library.look_of(old_mat).node_tree
+check(old_look != library.look_of(mats[0]).node_tree,
+      f"the old material keeps its own look ({old_look.name})")
+lo = np.array([v.co for v in new_part.data.vertices]).min(0)
+check(abs(stored(new_part)["sf_center"][0, 2] - lo[2]) < 1e-5, "the new asset works in the same file")
 print("LIBRARY TEST PASSED")

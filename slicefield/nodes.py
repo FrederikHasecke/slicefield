@@ -44,6 +44,7 @@ SMOOTH_SLOPE = (5.0, 25.0)
 FLAT_NZ = 0.99999  # |n_z| above this (tilt < 0.26 deg): flat face, gets outline segments
 CONVEX_MIN = math.radians(8)  # outline edges of a flat face: convex by more than this, or open
 SPLIT_MM = 3.0  # flat faces are split until their longest edge is below this
+SPLIT_DIV = (8, 64)  # ... and between 1/8 and 1/64 of the part's size (units are guessed)
 MAX_LEVEL = 6  # at most 4**6 triangles from one flat triangle
 ZSEP = 1e4  # the nearest-edge search stretches Z by this: only same-height outlines compete
 NCAND = 4  # outline segments stored per flat face: nearest to its centre and 3 corners
@@ -251,11 +252,13 @@ class G:
     def attr(self, name, out="Vector"):
         return S(self, self.node("ShaderNodeAttribute", 0, attribute_name=name).outputs[out], 0)
 
-    def to_world(self, v, kind):
-        n = self.node("ShaderNodeVectorTransform", v.d + 1, vector_type=kind,
-                      convert_from="OBJECT", convert_to="WORLD")
+    def to_world(self, v, kind, inverse=False):
+        """Object to world space (world to object with inverse); v a socket or a constant."""
+        d = (v.d if isinstance(v, S) else 0) + 1
+        frm, to = ("WORLD", "OBJECT") if inverse else ("OBJECT", "WORLD")
+        n = self.node("ShaderNodeVectorTransform", d, vector_type=kind, convert_from=frm, convert_to=to)
         self.feed(n.inputs["Vector"], v)  # by name: Blender 5.3 put a hidden input first
-        return S(self, n.outputs[0], v.d + 1)
+        return S(self, n.outputs[0], d)
 
 
 def layout(nt, dx=200, dy=-110):
