@@ -10,7 +10,7 @@ import math
 
 import bpy
 
-from .nodes import (AUTO_CODE, AUTO_MM_ABOVE, BED_BEAD, BRIDGE_BEAD, CLAMP, CLOSED, FLAT_ATTR,
+from .nodes import (AUTO_CODE, AUTO_LEVELS, AUTO_MM_ABOVE, AUTO_STEP, BED_BEAD, BRIDGE_BEAD, CLAMP, CLOSED, FLAT_ATTR,
                     GLINT_FRAC, GLINT_TILT, GROUP_OUTPUTS, MOTTLE_GAIN, MOTTLE_LAYER, MOTTLE_MM,
                     MOTTLE_ROAD, NCAND, OCC_T, PANELS, PHONG, PHONG_ATTRS, PHONG_MAX, SEAM_R, SEAM_ZIT, SETTINGS, SMOOTH_SLOPE, STREAK_PITCH,
                     STREAK_TILT, STREAK_TONE, SUBSURFACE_MM, TOP_BEAD, WALL_BEAD, Z_EPS, G, S,
@@ -54,14 +54,16 @@ def look_group():
     C = g.attr("sf_center")  # x, y: seam centre; z: the bed (lowest point), object space
 
     # mm per unit from the modifier's Model Units, packed into sf_flat (nodes.FLAT_ATTR). Auto
-    # carries the part's size in object units; times the object's scale it says whether a scene
-    # at unit scale 1.0 holds a mesh in mm. The scene terms are constants of the compiled
+    # carries the part's extents in object units; each times the object's scale on its axis says
+    # whether a scene at unit scale 1.0 holds a mesh in mm. The scene terms are constants of the compiled
     # shader (the driver value).
     flat_v = g.attr(FLAT_ATTR, "Fac")
     stored = g.mx(flat_v - 1.0, 0.0) + g.mx(-flat_v, 0.0)
     scene_mm = S(g, sv.outputs[0], 0) * 1000.0
-    k_max = g.mx(g.mx(g.dot(K, ax[0]), g.dot(K, ax[1])), g.dot(K, ax[2]))
-    size = (stored * (1.0 / AUTO_CODE) - 1.0) * k_max  # scene units
+    code, size = stored - AUTO_CODE, 0.0
+    for i, e in enumerate(ax):  # the part's size: the largest extent times its own scale factor
+        q = g.mod(g.floor(code * (1.0 / AUTO_LEVELS ** i)), AUTO_LEVELS)
+        size = g.mx(size, g.pow(2.0, (q - AUTO_LEVELS // 2) * (1.0 / AUTO_STEP)) * g.dot(K, e))
     in_mm = g.m("COMPARE", S(g, sv.outputs[0], 0), 1.0, 1e-6) * (size > AUTO_MM_ABOVE)
     auto_mm = g.sel(in_mm, scene_mm, 1.0)
     mmpu = g.sel(stored > 0.0, scene_mm, g.sel(stored > AUTO_CODE * 0.5, stored, auto_mm))

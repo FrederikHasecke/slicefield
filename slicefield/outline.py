@@ -8,7 +8,7 @@ reads nothing of the object's transform, so moving or animating the object never
 """
 import bpy
 
-from .nodes import (AUTO_CODE, CONVEX_MIN, FLAT_ATTR, FLAT_NZ, MAX_LEVEL, NCAND, PHONG_ATTRS,
+from .nodes import (AUTO_CODE, AUTO_LEVELS, AUTO_STEP, CONVEX_MIN, FLAT_ATTR, FLAT_NZ, MAX_LEVEL, NCAND, PHONG_ATTRS,
                     SPLIT_DIV, SPLIT_MM, UNITS, ZSEP, layout)
 
 MODIFIER_GROUP = "SliceField"
@@ -94,17 +94,21 @@ def modifier_group(material):
     size = math_("MAXIMUM", math_("MAXIMUM", ext.outputs[0], ext.outputs[1]), ext.outputs[2])
 
     # Model Units, as far as it is known without the scene and the object's scale: mm per
-    # unit for a fixed unit, 0 for Scene Units, and for Auto AUTO_CODE * (1 + the part's size
-    # in object units). The shader resolves 0 and Auto with the scene's unit scale and the
+    # unit for a fixed unit, 0 for Scene Units, and for Auto AUTO_CODE + the part's extents per
+    # axis in object units (nodes.auto_code). The shader resolves 0 and Auto with the scene's unit scale and the
     # object's scale (nodes.FLAT_ATTR).
+    auto = AUTO_CODE
+    for i, e in enumerate((ext.outputs[0], ext.outputs[1], ext.outputs[2])):
+        q = math_("ROUND", math_("MULTIPLY", math_("LOGARITHM", math_("MAXIMUM", e, 2.0 ** -16), 2.0), AUTO_STEP))
+        q = math_("MINIMUM", math_("ADD", q, AUTO_LEVELS // 2), AUTO_LEVELS - 1)
+        auto = math_("ADD", auto, math_("MULTIPLY", q, float(AUTO_LEVELS ** i)))
     menu = node("GeometryNodeMenuSwitch", data_type="FLOAT")
     # Rename the two default items and append the rest, so item identifiers follow menu order
     # (library.set_input relies on it where Blender 4.2 does not expose them).
     for i, (name, mm) in enumerate(UNITS):
         item = menu.enum_items[i] if i < len(menu.enum_items) else menu.enum_items.new(name)
         item.name = name
-        feed(_in(menu, name), math_("MULTIPLY", math_("ADD", size, 1.0), AUTO_CODE) if name == "Auto"
-             else mm or 0.0)
+        feed(_in(menu, name), auto if name == "Auto" else mm or 0.0)
     L.new(gi.outputs["Model Units"], menu.inputs["Menu"])
     ng.interface.items_tree["Model Units"].default_value = "Auto"
     units = menu.outputs[0]

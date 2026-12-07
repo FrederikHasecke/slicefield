@@ -21,7 +21,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 from slicefield import library  # noqa: E402
 from slicefield.look import LOOK_GROUP  # noqa: E402
-from slicefield.nodes import AUTO_CODE, CLAMP, FILAMENT_PRESETS, FLAT_ATTR, NCAND, PHONG_ATTRS, Z_EPS  # noqa: E402
+from slicefield.nodes import AUTO_CODE, auto_code, auto_extents, CLAMP, FILAMENT_PRESETS, FLAT_ATTR, NCAND, PHONG_ATTRS, Z_EPS  # noqa: E402
 from slicefield.outline import MODIFIER_GROUP  # noqa: E402
 
 OLD_RELEASE = "v1.0.1"  # world-space asset; users' files hold copies of it
@@ -179,18 +179,21 @@ def stored_units(m):
     return np.where(v > 0.5, v - 1.0, -v)
 
 
-def resolve(code, scale, k_max):
+def resolve(code, scale, k):
     """mm per unit, as the look group reads the stored code with the scene's unit scale and
-    the object's largest scale factor (Auto carries the part's size in object units)."""
+    the object's scale k per axis (Auto carries the part's extents in object units)."""
     if code > AUTO_CODE / 2:
-        big = (code / AUTO_CODE - 1.0) * k_max > 1.0
+        big = max(e * ki for e, ki in zip(auto_extents(code), np.broadcast_to(k, 3))) > 1.0
         return 1.0 if abs(scale - 1.0) <= 1e-6 and big else scale * 1000
     return code if code > 0 else scale * 1000
 
 
 code = stored_units(me)
-check(np.allclose(code, AUTO_CODE * (1 + (hi - lo).max())) and resolve(code[0], 0.001, K.max()) == 1.0,
+check(np.all(code == auto_code(hi - lo)) and resolve(code[0], 0.001, K) == 1.0,
       "Model Units Auto in a mm scene: 1 mm per unit")
+ext = auto_extents(code[0])
+check(all(abs(math.log2(a / b)) <= 0.5 / 4 for a, b in zip(ext, hi - lo)),
+      f"Auto keeps the extents per axis within an eighth octave ({np.round(ext, 3)} for {hi - lo})")
 faces_mm = len(me.polygons)
 ev.to_mesh_clear()
 
@@ -211,9 +214,9 @@ def units_of(obj, units=None):
 
 sc.unit_settings.scale_length = 1.0  # Blender's default: 1 unit = 1 m
 c, nf = units_of(plate)
-check(resolve(c, 1.0, 30) == 1.0 and nf == faces_mm,
+check(resolve(c, 1.0, K) == 1.0 and nf == faces_mm,
       "Auto: a 30-unit part in an untouched scene is in mm, split as in the mm scene")
-check(resolve(units_of(plate, "Scene Units")[0], 1.0, 30) == 1000.0, "Scene Units: 1 unit = 1 m")
+check(resolve(units_of(plate, "Scene Units")[0], 1.0, K) == 1000.0, "Scene Units: 1 unit = 1 m")
 check(abs(units_of(plate, "Inches")[0] - 25.4) < 1e-5, "Inches: 25.4 mm per unit, stored as such")
 bpy.ops.mesh.primitive_cube_add(size=0.03, location=(0, 0, 0.015))  # a 30 mm cube modelled in metres
 small = bpy.context.object
@@ -221,8 +224,19 @@ small.name = "Metres"
 library.apply(small, path)
 check(resolve(units_of(small)[0], 1.0, 1) == 1000.0, "Auto: a 0.03-unit part in an untouched scene is in metres")
 c_small, c_plate = units_of(small)[0], units_of(plate, "Auto")[0]
-check(abs(resolve(c_small, 0.01, 1) - 10.0) < 1e-4 and abs(resolve(c_plate, 0.01, 30) - 10.0) < 1e-4,
+check(abs(resolve(c_small, 0.01, 1) - 10.0) < 1e-4 and abs(resolve(c_plate, 0.01, K) - 10.0) < 1e-4,
       "Auto: a scene unit scale the user set (0.01) is used as set")
+# Non-uniform scale counts per axis: a mm rod at X scale 0.001 is 0.06 units across (metres),
+# a mm plate at the same scale still 50 units in Y (mm).
+for dims, mm in (((60.0, 0.02, 0.01), 1000.0), ((60.0, 50.0, 4.0), 1.0)):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, scale=dims)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    ob = bpy.context.object
+    ob.scale = (0.001, 1.0, 1.0)
+    library.apply(ob, path)
+    check(resolve(units_of(ob)[0], 1.0, ob.scale) == mm,
+          f"Auto: a {dims} mesh at scale (0.001, 1, 1) is {mm:g} mm per unit")
+    bpy.data.objects.remove(ob)
 sc.unit_settings.scale_length = 0.001
 
 # --- the look group's outputs work in a user's own material ------------------------------
@@ -286,19 +300,22 @@ cam.data.clip_start = 1e-4
 bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=10.0, depth=6.0)
 part = bpy.context.object
 part_mod, _ = library.apply(part, path, "Silk PLA")  # the material in Diagnostic View
-for k, units in ((0.001, "Metres"), (1.0, "Millimetres")):
-    part.scale, part.location = (k, k, k), (2.0, 0.0, 3.0 * k)
-    target = Vector((2.0 + 9.5 * k, 0.0, 6.0 * k))  # the top's rim
+# (a mm cylinder 20 x 20 x 6 at scale (0.001, 0.001, 0.1) is 0.6 units tall: metres)
+for (k, kz), units in (((0.001, 0.001), "Metres"), ((1.0, 1.0), "Millimetres"), ((0.001, 0.1), "Metres")):
+    part.scale, part.location = (k, k, kz), (2.0, 0.0, 3.0 * kz)
+    target = Vector((2.0 + 9.5 * k, 0.0, 6.0 * kz))  # the top's rim
     eye = target + Vector((0.6, -0.5, 0.8)).normalized() * 14.0 * k
     cam.location, cam.rotation_euler = eye, (target - eye).to_track_quat("-Z", "Y").to_euler()
     shots = []
-    for u in ("Auto", units):
+    other = "Millimetres" if units == "Metres" else "Metres"
+    for u in ("Auto", units, other):
         library.set_input(part_mod, "Model Units", u)
         part.update_tag()
-        shots.append(diag_render(f"units_{k}_{u}"))
-    changed = (np.abs(shots[0] - shots[1]).max(-1) > 0.1).mean()
-    check((shots[0].max(-1) > 0.5).mean() > 0.5 and changed < 0.002,
-          f"Auto: a mm mesh at object scale {k} renders as {units} ({changed:.2%} of pixels differ)")
+        shots.append(diag_render(f"units_{k}_{kz}_{u}"))
+    changed, apart = ((np.abs(shots[0] - b).max(-1) > 0.1).mean() for b in shots[1:])
+    check((shots[0].max(-1) > 0.5).mean() > 0.5 and changed < 0.002 and apart > 0.05,
+          f"Auto: a mm mesh at object scale ({k}, {k}, {kz}) renders as {units} ({changed:.2%} of pixels "
+          f"differ; {apart:.0%} from {other})")
 bpy.data.objects.remove(part)
 plate.hide_render = False
 sc.unit_settings.scale_length = 0.001

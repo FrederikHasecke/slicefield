@@ -58,12 +58,31 @@ UNITS = (("Auto", None), ("Scene Units", None), ("Millimetres", 1.0), ("Centimet
 AUTO_MM_ABOVE = 1.0
 # The modifier hands Model Units (m) to the shader in sf_flat, as EEVEE allows no further
 # attribute: 1 + m on flat faces, -m elsewhere. m is mm per unit for a fixed unit, 0 for the
-# scene's unit scale, AUTO_CODE * (1 + the part's size in object units) for Auto. The modifier
+# scene's unit scale, AUTO_CODE + the part's packed extents (auto_code) for Auto. The modifier
 # reads neither a driver nor the object's transform (either would re-run it every frame), so
-# the shader resolves the last two with its driver and the object's scale. A copy from before Model Units stores 1 and 0; every copy of the shader tests flat as
+# the shader resolves the last two with its driver and the object's scale per axis. A copy from before Model Units stores 1 and 0; every copy of the shader tests flat as
 # > 0.5.
 FLAT_ATTR = "sf_flat"
 AUTO_CODE = 1e6
+# Auto's extents in object units, per axis: q = round(AUTO_STEP * log2 e) + AUTO_LEVELS / 2,
+# clamped to 0..AUTO_LEVELS - 1 (quarter octaves from 2**-16 to 2**15.75 units), packed as
+# q_x + 128 q_y + 128**2 q_z. AUTO_CODE + 2**21 stays an exact float.
+AUTO_STEP, AUTO_LEVELS = 4.0, 128
+
+
+def auto_code(extent):
+    """The Auto value the modifier stores for a part of these object-space extents (x, y, z)."""
+    code = AUTO_CODE
+    for i, e in enumerate(extent):
+        q = round(AUTO_STEP * math.log2(max(e, 2.0 ** -16))) + AUTO_LEVELS // 2
+        code += min(max(q, 0), AUTO_LEVELS - 1) * AUTO_LEVELS ** i
+    return code
+
+
+def auto_extents(code):
+    """The extents (x, y, z) the look decodes from an Auto value."""
+    c = int(round(code - AUTO_CODE))
+    return [2.0 ** ((c // AUTO_LEVELS ** i % AUTO_LEVELS - AUTO_LEVELS // 2) / AUTO_STEP) for i in range(3)]
 
 # ----------------------------------------------------------------------------- settings
 # The material's inputs: (key, label, default, min, max, panel). Keys name the presets'
