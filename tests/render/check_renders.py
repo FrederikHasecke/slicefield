@@ -41,8 +41,8 @@ RES = (160, 120)
 # Tolerances on images box-filtered 2x2 (display values 0..1): mean absolute difference,
 # and the share of pixels whose largest channel difference exceeds BAD_DIFF. Renders on the
 # CI runner matched local ones exactly, so these only leave room for float noise; a 20%
-# relief change moves the shaded views by 0.0004-0.003. A new Blender 5.2 patch release or
-# Mesa version can shift them: look at the diffs, then --update.
+# relief change moves the shaded views by 0.0004-0.003. A new Blender patch release or Mesa
+# version can shift them: look at the diffs, then --update on that Blender version.
 TOL = {"shaded": (0.0005, 0.002), "diag": (0.0005, 0.001)}
 BAD_DIFF = 0.1
 

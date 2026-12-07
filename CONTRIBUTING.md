@@ -25,23 +25,31 @@ tools/check.sh            # build the library, append it into a fresh file, chec
 tools/check.sh render     # small Cycles + EEVEE renders vs tests/render/ref (CPU only)
 ```
 
-After an intended change to the look, `tools/check.sh render --update` rewrites the references
-(on Blender 5.2, the version CI compares on); commit them with the change. CI runs everything on
-Blender 4.2, 5.2 and 5.3.
+Renders differ between Blender releases, so the references are per version
+(`tests/render/ref/5.2/` and `5.3/`, both compared in CI). After an intended change to the
+look, `tools/check.sh render --update` rewrites the references of the Blender it runs on: run
+it on 5.2 and on 5.3 (`PATH=path/to/blender-5.2:$PATH tools/check.sh render --update`), look at
+the changed images and commit them with the change. CI runs everything on Blender 4.2, 5.2
+and 5.3.
 
 Build the library, and lay out the remote library as GitHub Pages serves it:
 
 ```bash
 blender -b --factory-startup --python tools/build_library.py -- --out out/library
-python3 tools/publish_library.py out/library out/site
+python3 tools/publish_library.py library out/library out/slicefield-library-0.0.0.zip
+python3 tools/publish_library.py site out/site out/slicefield-library-0.0.0.zip
+tools/check.sh run blender -b --factory-startup --python-exit-code 1 \
+    --python tools/check_site.py -- out/site
 ```
 
-`python3 -m http.server -d out/site` serves it for a test: add
-`http://127.0.0.1:8000/library/` as a remote asset library in Blender 5.2+, or check the
-listing with `blender -b -c asset_listing download http://127.0.0.1:8000/library/`. Each
-`.blend` in a remote library must be self-contained (textures packed): the build packs all
-data and the library test checks that nothing external is left. A browser opening the library
-URL gets `tools/library_page.html`, filled with the assets from the listing.
+`tools/check_site.py` (Blender 5.3) is the check CI runs before every deploy: Blender's
+downloader reads each listing from a local server, every listed file is there with its hash,
+and the `.blend` holds exactly the listed assets. `python3 -m http.server -d out/site` serves
+the site for a test by hand: add `http://127.0.0.1:8000/library/v0.0.0/` as a remote asset
+library in Blender 5.2+. Each `.blend` in a remote library must be self-contained (textures
+packed): the build packs all data and the library test checks that nothing external is left.
+A browser opening the library URL gets `tools/library_page.html`, filled with the assets from
+the listing.
 
 The thumbnails are renders: after a change to the look, re-render them on the GPU and commit
 them.
@@ -55,13 +63,25 @@ patch, `type!:` major; `docs`, `test`, `refactor`, `ci`, `chore` do not release)
 other subjects on a PR. Put what a user should know in the `feat:`/`fix:` subject: only subjects
 reach the changelog. release-please keeps a release PR open on `main` that bumps the version in
 `extension/blender_manifest.toml` and writes [CHANGELOG.md](CHANGELOG.md); merging it tags the
-release, and CI attaches the packed `SliceField.blend`, its catalog file and the extension zip
-and publishes the remote library on GitHub Pages (the repository's Pages source must be
-*GitHub Actions*). The remote library only changes with a release; the extension zip needs a
-new upload to extensions.blender.org only when its manifest changes beyond the version. Do
-not edit the changelog, the version or tags by hand. To force a version, add a `Release-As: X.Y.Z` footer
-to a commit. The extensions.blender.org listing text is in
-[docs/LISTING.md](docs/LISTING.md).
+release, and CI attaches the packed `SliceField.blend`, its catalog file, the extension zip and
+the remote library zip (`slicefield-library-X.Y.Z.zip`) and publishes the remote library on
+GitHub Pages (the repository's Pages source must be *GitHub Actions*).
+
+Each version's library is fixed: release-please sets the manifest's `remote_url` to
+`.../library/vX.Y.Z/`, CI attaches that library's zip to the release once and never replaces
+it, and [.github/workflows/pages.yml](.github/workflows/pages.yml) rebuilds the whole Pages
+site from the zips of all releases (a Pages deploy replaces the site), so every
+`library/vX.Y.Z/` stays as it was released. The newest is also served at `library/`, the URL
+Blender 5.2 users add by hand. The deploy stops if a version that is live has no zip, or if
+any library fails `tools/check_site.py`. Every release needs its extension zip uploaded to
+extensions.blender.org (see [docs/LISTING.md](docs/LISTING.md)), since only the new zip
+points at the new library. Do not edit the changelog, the version or tags by hand. To force a
+version, add a `Release-As: X.Y.Z` footer to a commit.
+
+Rollback: a released library never changes, so a bad release is undone by the next one (a
+`fix:` commit that reverts the change, then the release PR) and its upload. Until then,
+`gh workflow run pages.yml --ref main -f latest=X.Y.Z` serves an older version at `library/`
+for Blender 5.2 users; extensions stay on the library of their version.
 
 ## Scripting and headless runs
 
