@@ -33,9 +33,12 @@ The previews and the video use the 3DBenchy by Daniel Norée and Paulo Kiefe of 
 ## Quick start
 
 1. **Place** the model on the bed: world Z = 0 is the bed and +Z the build direction.
-2. **Set the units** so it has its real size: *Scene Properties → Units*, Unit Scale 0.001 and
-   Length Millimeters for an STL in mm.
-3. **Drag *SliceField*** from the Asset Browser onto the object, or *Add Modifier → SliceField*.
+2. **Drag *SliceField*** from the Asset Browser onto the object, or *Add Modifier → SliceField*.
+3. **Check the units** in the modifier's *Model Units*. *Auto* reads an STL imported in mm as
+   mm, with nothing to change in the scene: it takes the scene's Unit Scale once you have set
+   one, and in a scene left at 1.0 it reads a part larger than 1 unit as mm and a smaller one
+   as metres. Pick *Millimetres*, *Centimetres*, *Metres*, *Inches* or *Scene Units* to say it
+   outright.
 4. **Pick a filament** in the modifier's *Material* field, and set its colour in *Material
    Properties*.
 5. **Render** in Cycles or EEVEE.
@@ -86,9 +89,9 @@ angle every layer with **Random Seam** at 1.
 **Diagnostic View** shows what the shader sees: red = wall, green = perimeter line, blue = a
 flat top's outline in use, yellow = seam.
 
-The modifier adds the data the material reads (the outlines of flat tops, the part's centre and
-smooth-shading data), marks the outline edges of flat tops sharp and assigns the material. Keep
-it last in the stack.
+The modifier adds the data the material reads (the outlines of flat tops, the part's centre,
+its units and smooth-shading data), marks the outline edges of flat tops sharp and assigns the
+material. Keep it last in the stack.
 
 **In your own materials:** the look is the *SliceField Look* node group (Shader Editor:
 *Add → Group*). Its outputs are the full **Shader**, **Base Color**, **Roughness**, **Normal**

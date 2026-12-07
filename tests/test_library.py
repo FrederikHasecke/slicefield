@@ -15,7 +15,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 from slicefield import library  # noqa: E402
 from slicefield.look import LOOK_GROUP  # noqa: E402
-from slicefield.nodes import CLAMP, FILAMENT_PRESETS, NCAND, PHONG_ATTRS, Z_EPS  # noqa: E402
+from slicefield.nodes import AUTO_CODE, CLAMP, FILAMENT_PRESETS, FLAT_ATTR, NCAND, PHONG_ATTRS, Z_EPS  # noqa: E402
 from slicefield.outline import MODIFIER_GROUP  # noqa: E402
 
 H = 0.2
@@ -119,9 +119,11 @@ stored = [f"sf_s{i}{e}" for i in range(NCAND) for e in "ab"] + ["sf_flat", "sf_c
 check(all(a in me.attributes for a in stored), "modifier stores outline segments, centre and Phong data")
 
 # drivers: unit scale from the active scene, no Python expressions (asset needs no scripts)
-for ng in (look.node_tree, mod.node_group):
-    drv = ng.animation_data.drivers
-    check(all(d.driver.type == "AVERAGE" for d in drv) and len(drv) == 1, f"{ng.name}: one non-Python driver")
+drv = look.node_tree.animation_data.drivers
+check(all(d.driver.type == "AVERAGE" for d in drv) and len(drv) == 1, f"{look.node_tree.name}: one non-Python driver")
+# a driver on the modifier group would re-evaluate it every frame
+check(not (mod.node_group.animation_data and mod.node_group.animation_data.drivers),
+      f"{mod.node_group.name}: no driver")
 check(abs(look.node_tree.nodes["Unit Scale"].outputs[0].default_value - 0.001) < 1e-9,
       "look reads the scene unit scale (0.001)")
 
@@ -158,7 +160,57 @@ mis = (best < BAND) != (exact < BAND)
 check(mis.mean() < 0.001, f"perimeter/infill as in an exact slice on {1 - mis.mean():.2%} of flat area")
 check(np.allclose(attr(me, "sf_center", 3)[0], (V0.min((0, 1)) + V0.max((0, 1))) / 2, atol=0.01),
       "seam centre = world bounding-box centre")
+
+
+def stored_units(m):
+    """Model Units as the modifier packs it into sf_flat: 1 + m on flat faces, -m elsewhere."""
+    v = attr(m, FLAT_ATTR, 1)
+    return np.where(v > 0.5, v - 1.0, -v)
+
+
+def resolve(code, scale):
+    """mm per unit, as the look group reads the stored code with the scene's unit scale."""
+    if code > AUTO_CODE / 2:
+        return 1.0 if abs(scale - 1.0) <= 1e-6 else scale * 1000
+    return code if code > 0 else scale * 1000
+
+
+code = stored_units(me)
+check(np.allclose(code, AUTO_CODE) and resolve(AUTO_CODE, 0.001) == 1.0,
+      "Model Units Auto in a mm scene: 1 mm per unit")
+faces_mm = len(me.polygons)
 ev.to_mesh_clear()
+
+
+# --- Model Units: the same plate in a scene whose units were never changed ----------------
+def units_of(obj, units=None):
+    """(stored Model Units code, face count) of obj, with Model Units set (None: as is)."""
+    if units is not None:
+        library.set_input(obj.modifiers[MODIFIER_GROUP], "Model Units", units)
+        obj.update_tag()
+    e = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    m = e.to_mesh()
+    v, nf = stored_units(m), len(m.polygons)
+    e.to_mesh_clear()
+    check(np.ptp(v) <= 1e-5 * max(v[0], 1.0), f"{obj.name}: one Model Units value on the whole part")
+    return float(v[0]), nf
+
+
+sc.unit_settings.scale_length = 1.0  # Blender's default: 1 unit = 1 m
+c, nf = units_of(plate)
+check(resolve(c, 1.0) == 1.0 and nf == faces_mm,
+      "Auto: a 30-unit part in an untouched scene is in mm, split as in the mm scene")
+check(resolve(units_of(plate, "Scene Units")[0], 1.0) == 1000.0, "Scene Units: 1 unit = 1 m")
+check(abs(units_of(plate, "Inches")[0] - 25.4) < 1e-5, "Inches: 25.4 mm per unit, stored as such")
+bpy.ops.mesh.primitive_cube_add(size=0.03, location=(0, 0, 0.015))  # a 30 mm cube modelled in metres
+small = bpy.context.object
+small.name = "Metres"
+library.apply(small, path)
+check(resolve(units_of(small)[0], 1.0) == 1000.0, "Auto: a 0.03-unit part in an untouched scene is in metres")
+c_small, c_plate = units_of(small)[0], units_of(plate, "Auto")[0]
+check(abs(resolve(c_small, 0.01) - 10.0) < 1e-4 and abs(resolve(c_plate, 0.01) - 10.0) < 1e-4,
+      "Auto: a scene unit scale the user set (0.01) is used as set")
+sc.unit_settings.scale_length = 0.001
 
 # --- the look group's outputs work in a user's own material ------------------------------
 outs = {s.name for s in look.node_tree.interface.items_tree if s.item_type == "SOCKET" and s.in_out == "OUTPUT"}
