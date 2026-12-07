@@ -134,9 +134,16 @@ areas come out darker.
 
 Filaments with filler and metallic pigment carry over; translucent ones do not: three.js only
 refracts what is behind the part, so against a plain backdrop a clear filament shows as a flat
-tint and in front of a scene it reads as clear. Cycles also scatters light inside the plastic.
+tint. Cycles also scatters light inside the plastic.
 
 ![Silk PLA, Wood Fill, Carbon Fibre and Translucent PETG in Cycles (top) and baked in three.js (bottom)](docs/images/export_filaments.jpg)
+
+Making the part double-sided or giving it a colour that deepens with depth (glTF volume
+attenuation) only darkens it in three.js, and double-sided adds black patches on the roof. With
+the HDRI behind the part, the studio's curtains and floor show through it, refracted, but
+without the sparkle of the Cycles render.
+
+![Translucent PETG in Cycles and in three.js: as exported, double-sided, with a depth colour of 10 and 4 mm, and with the HDRI behind it](docs/images/export_translucent.jpg)
 
 ## Limits
 

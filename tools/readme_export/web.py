@@ -3,7 +3,9 @@ three.js with headless Chrome on the GPU, print each render's difference to Cycl
 OUT/compare_<filament>.jpg (Cycles, Cycles with the baked maps, three.js) and the two README
 sheets, export_threejs.jpg (PLA, product and macro) and export_filaments.jpg (the other
 filaments, Cycles above three.js), into DOCS (default OUT); each sheet only when its filaments
-were baked. --cpu renders with SwiftShader instead, for a check without the GPU.
+were baked. With Translucent PETG baked it also writes export_translucent.jpg: Cycles and the
+.glb in three.js as exported, double-sided, with a depth colour and with the HDRI behind it.
+--cpu renders with SwiftShader instead, for a check without the GPU.
 
     tools/check.sh run python3 tools/readme_export/web.py [--out out/readme_export] [--cpu] [DOCS]
 
@@ -36,6 +38,16 @@ SHOTS = ("product", "macro")
 COLS = (("blender", "Cycles: SliceField material"), ("blender_baked", "Cycles: baked maps"),
         ("threejs", "three.js r170: baked .glb"))
 SLUGS = sorted(f[7:-4] for f in os.listdir(OUT) if f.startswith("benchy_") and f.endswith(".glb"))
+sys.path.insert(0, os.path.join(HERE, "..", ".."))
+from slicefield.nodes import FILAMENT_PRESETS  # noqa: E402
+
+ATTC = "attc=" + ",".join(f"{c:.4f}" for c in FILAMENT_PRESETS["Translucent PETG"]["color"][:3])
+# Translucent PETG in three.js: tag, query for three.html, label
+VARIANTS = (("double", "side=1", "double-sided"),
+            ("depth10", f"side=1&att=10&{ATTC}", "double-sided, depth colour 10 mm"),
+            ("depth4", f"side=1&att=4&{ATTC}", "double-sided, depth colour 4 mm"),
+            ("hdri", "env=1", "HDRI behind"),
+            ("hdri_double", "env=1&side=1", "HDRI behind, double-sided"))
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -55,12 +67,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def shoot(slug, cam, path, profile):
+def shoot(slug, cam, path, profile, query=""):
     if os.path.exists(path):
         os.remove(path)
     chrome = subprocess.Popen(
         ["nice", "-n", "19", "google-chrome", "--headless=new", "--no-first-run",
-         f"--user-data-dir={profile}", *GL, "--window-size=1280,960", f"http://127.0.0.1:{PORT}/three.html?slug={slug}&cam={cam}"],
+         f"--user-data-dir={profile}", *GL, "--window-size=1280,960",
+         f"http://127.0.0.1:{PORT}/three.html?slug={slug}&cam={cam}&{query}"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(300):
@@ -94,6 +107,12 @@ def main():
                 t = time.time()
                 shoot(slug, cam, os.path.join(OUT, f"threejs_{slug}_{shot}.png"), profile)
                 print(f"three.js {slug} {shot}: {time.time() - t:.0f} s")
+        if "translucent_petg" in SLUGS:
+            for tag, query, _ in VARIANTS:
+                for cam, shot in enumerate(SHOTS):
+                    shoot("translucent_petg", cam, os.path.join(OUT, f"threejs_translucent_petg_{shot}_{tag}.png"),
+                          profile, f"{query}&v={tag}")
+                print(f"three.js translucent_petg {tag}")
     server.shutdown()
     with open(os.path.join(OUT, "renderer.txt")) as f:  # what the page drew with
         renderer = f.read()
@@ -136,6 +155,20 @@ def main():
             name = slug.replace("_", " ").title().replace("Pla", "PLA").replace("Petg", "PETG")
             sheet.paste(label(im, f"{name}, {text}", font), (560 * col, 560 * row))
     sheet.save(os.path.join(DOCS, "export_filaments.jpg"), quality=88)
+    if "translucent_petg" not in SLUGS:
+        return
+    # README: Translucent PETG, cabin crops as above; the last tile the macro view with the HDRI behind
+    tiles = [("blender_translucent_petg_product", "Cycles"), ("threejs_translucent_petg_product", "three.js as exported")]
+    tiles += [(f"threejs_translucent_petg_product_{tag}", text) for tag, _, text in VARIANTS]
+    tiles.append(("threejs_translucent_petg_macro_hdri", "HDRI behind, macro"))
+    sheet = Image.new("RGB", (560 * 4, 560 * 2))
+    for i, (name, text) in enumerate(tiles):
+        im = Image.open(os.path.join(OUT, name + ".png")).convert("RGB")
+        k = im.width / 1280
+        box = (270, 40, 1010, 780) if "product" in name else (270, 110, 1010, 850)
+        im = im.crop(tuple(round(v * k) for v in box)).resize((560, 560), Image.LANCZOS)
+        sheet.paste(label(im, text, font), (560 * (i % 4), 560 * (i // 4)))
+    sheet.save(os.path.join(DOCS, "export_translucent.jpg"), quality=88)
 
 
 if __name__ == "__main__":
