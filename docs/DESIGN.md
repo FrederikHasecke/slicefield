@@ -45,7 +45,16 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    splitting adds rim vertices that only the flat side has, and on a smooth-shaded mesh their
    normals would alternate with the shared ones (a sawtooth along the rim). Against an exact
    slice of a plate with a hole and a boss, perimeter and infill fall on the same side on 99.9 %
-   of the flat area (`tests/test_library.py`).
+   of the flat area (`tests/test_library.py`). On other parts (`tests/test_models.py`) the
+   four segments miss the nearest outline edge on more of the long thin triangles of an n-gon
+   cap: 97.6 % on a hemisphere's 48-gon bottom, 99.6-99.9 % on cylinder and cone caps and
+   ramp tops. Below a flat top that meets a slope a slicer cuts the slope at the layer's
+   mid-plane, so its outline lies `(z − plane) / tan(slope)` further out than the face's edge
+   (98.1-98.9 % agreement on 10° and 45° ramps). Two inputs break the outline: unwelded
+   triangles (every edge is open, so every edge of a flat face is outline; the modifier welds
+   them only at the end, which also smooths a smooth-shaded soup across its former facets) and
+   a world matrix with shear (a turned child under a non-uniformly scaled parent), which Object
+   Info's location, rotation and scale cannot hold.
 4. **Slopes use the slope.** Off flat faces the tread is a band between two risers, `h·a/√r`
    wide, and the distance to its outline is `τ·h·a/√r` (τ: position across the band). This is
    exact on a straight slope; on near-flat curved tops, where the band is wide and the slope
@@ -74,9 +83,12 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    normal: `w = smoothstep(1 − R·n_s / 0.25)`, normal = normalize(mix(n, n_s, w)), with
    `R = 2(n·V)n − V`. It depends on the smooth normal only, so coarse and dense meshes match.
 9. **Smooth shading:** the shader uses the Phong-tessellated surface (shape factor 0.75;
-   per-corner `n nᵀ` and `(p·n) n` stored by the modifier on the final mesh, so Bevel,
-   Subdivision or Weighted Normal above it count), so layer lines on low-poly smooth meshes
-   come out round. Phong tessellation is only C0, so on very coarse meshes layer lines can kink
+   per-corner `n nᵀ` and `(p·n) n` stored by the modifier on the final mesh, so Bevel or
+   Subdivision above it count), so layer lines on low-poly smooth meshes
+   come out round. The modifier builds the corner normals from smooth fans and sharp edges, as
+   Blender shades them without custom normals: its Normal node gives face normals on corners
+   in a file from before 4.4, and the release is built on 4.2. Custom normals (Weighted
+   Normal) do not count. Phong tessellation is only C0, so on very coarse meshes layer lines can kink
    slightly at triangle edges, and the silhouette stays polygonal.
    On shallow slopes both fade to the facet: from a 25° slope (of the smooth normal) down to 5°
    the Phong offset goes to zero and the normal that sets the staircase (riser share, wall
