@@ -33,7 +33,16 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    splitting adds rim vertices that only the flat side has, and on a smooth-shaded mesh their
    normals would alternate with the shared ones (a sawtooth along the rim). Against an exact
    slice of a plate with a hole and a boss, perimeter and infill fall on the same side on 99.9 %
-   of the flat area (`tests/test_library.py`).
+   of the flat area (`tests/test_library.py`). On other parts (`tests/test_models.py`) the
+   four segments miss the nearest outline edge on more of the long thin triangles of an n-gon
+   cap: 97.6 % on a hemisphere's 48-gon bottom, 99.6-99.9 % on cylinder and cone caps and
+   ramp tops. Below a flat top that meets a slope a slicer cuts the slope at the layer's
+   mid-plane, so its outline lies `(z − plane) / tan(slope)` further out than the face's edge
+   (98.1-98.9 % agreement on 10° and 45° ramps). Two inputs break the outline: unwelded
+   triangles (every edge is open, so every edge of a flat face is outline; the modifier welds
+   them only at the end, which also smooths a smooth-shaded soup across its former facets) and
+   a world matrix with shear (a turned child under a non-uniformly scaled parent), which Object
+   Info's location, rotation and scale cannot hold.
 4. **Slopes use the slope.** Off flat faces the tread is a band between two risers, `h·a/√r`
    wide, and the distance to its outline is `τ·h·a/√r` (τ: position across the band). This is
    exact on a straight slope; on near-flat curved tops, where the band is wide and the slope
