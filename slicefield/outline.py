@@ -8,7 +8,8 @@ reads nothing of the object's transform, so moving or animating the object never
 """
 import bpy
 
-from .nodes import CONVEX_MIN, FLAT_NZ, MAX_LEVEL, NCAND, PHONG_ATTRS, SPLIT_DIV, SPLIT_MM, ZSEP, layout
+from .nodes import (AUTO_CODE, CONVEX_MIN, FLAT_ATTR, FLAT_NZ, MAX_LEVEL, NCAND, PHONG_ATTRS,
+                    SPLIT_DIV, SPLIT_MM, UNITS, ZSEP, layout)
 
 MODIFIER_GROUP = "SliceField"
 
@@ -28,6 +29,7 @@ def modifier_group(material):
     ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
     mat_in = ng.interface.new_socket("Material", in_out="INPUT", socket_type="NodeSocketMaterial")
     mat_in.default_value = material
+    ng.interface.new_socket("Model Units", in_out="INPUT", socket_type="NodeSocketMenu")
     ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     N, L = ng.nodes, ng.links
 
@@ -87,16 +89,37 @@ def modifier_group(material):
     W = gi.outputs["Geometry"]
     bb = node("GeometryNodeBoundBox")
     feed(bb.inputs[0], W)
-    size = node("ShaderNodeSeparateXYZ")
-    L.new(vmath("SUBTRACT", bb.outputs["Max"], bb.outputs["Min"]), size.inputs[0])
-    # The split size in object units, without units or scale (no driver, no transform): SPLIT_MM
-    # in millimetres if the part is over 1 unit, else in metres, kept within 1/SPLIT_DIV of
-    # the part's size so a wrong guess (object scale, cm or inch scenes) costs or loses little.
-    maxdim = math_("MAXIMUM", math_("MAXIMUM", size.outputs[0], size.outputs[1]), size.outputs[2])
-    mm = math_("GREATER_THAN", maxdim, 1.0)
-    guess = math_("MULTIPLY", SPLIT_MM * 1e-3, math_("ADD", 1.0, math_("MULTIPLY", mm, 999.0)))
-    split = math_("MINIMUM", math_("MAXIMUM", guess, math_("DIVIDE", maxdim, SPLIT_DIV[1])),
-                  math_("DIVIDE", maxdim, SPLIT_DIV[0]))
+    ext = node("ShaderNodeSeparateXYZ")
+    L.new(vmath("SUBTRACT", bb.outputs["Max"], bb.outputs["Min"]), ext.inputs[0])
+    size = math_("MAXIMUM", math_("MAXIMUM", ext.outputs[0], ext.outputs[1]), ext.outputs[2])
+
+    # Model Units, as far as it is known without the scene and the object's scale: mm per
+    # unit for a fixed unit, 0 for Scene Units, and for Auto AUTO_CODE * (1 + the part's size
+    # in object units). The shader resolves 0 and Auto with the scene's unit scale and the
+    # object's scale (nodes.FLAT_ATTR).
+    menu = node("GeometryNodeMenuSwitch", data_type="FLOAT")
+    # Rename the two default items and append the rest, so item identifiers follow menu order
+    # (library.set_input relies on it where Blender 4.2 does not expose them).
+    for i, (name, mm) in enumerate(UNITS):
+        item = menu.enum_items[i] if i < len(menu.enum_items) else menu.enum_items.new(name)
+        item.name = name
+        feed(_in(menu, name), math_("MULTIPLY", math_("ADD", size, 1.0), AUTO_CODE) if name == "Auto"
+             else mm or 0.0)
+    L.new(gi.outputs["Model Units"], menu.inputs["Menu"])
+    ng.interface.items_tree["Model Units"].default_value = "Auto"
+    units = menu.outputs[0]
+    # Split size in object units (the object's scale is unknown here): SPLIT_MM in the fixed
+    # unit; otherwise in mm for a part larger than 1 unit, else in metres. Kept within
+    # 1/SPLIT_DIV of the part's size, so a wrong guess (object scale, cm or inch scenes)
+    # costs or loses little.
+    fixed = math_("MULTIPLY", math_("GREATER_THAN", units, 0.0), math_("LESS_THAN", units, AUTO_CODE * 0.5))
+    big = math_("GREATER_THAN", size, 1.0)
+    guess = math_("ADD", big, math_("MULTIPLY", math_("SUBTRACT", 1.0, big), 1000.0))
+    mm_split = math_("ADD", math_("MULTIPLY", fixed, units),
+                     math_("MULTIPLY", math_("SUBTRACT", 1.0, fixed), guess))
+    split = math_("DIVIDE", SPLIT_MM, mm_split)
+    split = math_("MINIMUM", math_("MAXIMUM", split, math_("DIVIDE", size, SPLIT_DIV[1])),
+                  math_("DIVIDE", size, SPLIT_DIV[0]))
 
     nz = node("ShaderNodeSeparateXYZ")
     L.new(node("GeometryNodeInputNormal").outputs[0], nz.inputs[0])
@@ -168,11 +191,11 @@ def modifier_group(material):
         for end, sock in (("a", "Position 1"), ("b", "Position 2")):
             v = sample_index(O, "FLOAT_VECTOR", "EDGE", ev.outputs[sock], sn.outputs[0])
             out = store(out, f"sf_s{i}{end}", "FLOAT_VECTOR", "FACE", v)
-    out = store(out, "sf_flat", "FLOAT", "FACE", 1.0)
+    out = store(out, FLAT_ATTR, "FLOAT", "FACE", math_("ADD", units, 1.0))
 
     j2 = node("GeometryNodeJoinGeometry")
     L.new(out, j2.inputs[0])
-    L.new(R, j2.inputs[0])
+    L.new(store(R, FLAT_ATTR, "FLOAT", "FACE", math_("MULTIPLY", units, -1.0)), j2.inputs[0])
     # x, y: the centre of the bounding box (seam); z: its bottom, the bed
     mid = node("ShaderNodeVectorMath", operation="SCALE")
     feed(mid.inputs[0], vmath("ADD", bb.outputs["Min"], bb.outputs["Max"]))

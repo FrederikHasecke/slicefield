@@ -21,7 +21,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 from slicefield import library  # noqa: E402
 from slicefield.look import LOOK_GROUP  # noqa: E402
-from slicefield.nodes import CLAMP, FILAMENT_PRESETS, NCAND, PHONG_ATTRS, Z_EPS  # noqa: E402
+from slicefield.nodes import AUTO_CODE, CLAMP, FILAMENT_PRESETS, FLAT_ATTR, NCAND, PHONG_ATTRS, Z_EPS  # noqa: E402
 from slicefield.outline import MODIFIER_GROUP  # noqa: E402
 
 OLD_RELEASE = "v1.0.1"  # world-space asset; users' files hold copies of it
@@ -129,11 +129,12 @@ check(abs(look.inputs["Metallic"].default_value - 0.7) < 1e-6, "Silk PLA preset 
 stored = [f"sf_s{i}{e}" for i in range(NCAND) for e in "ab"] + ["sf_flat", "sf_center", *PHONG_ATTRS]
 check(all(a in me.attributes for a in stored), "modifier stores outline segments, centre and Phong data")
 
-# drivers: unit scale from the active scene, no Python expressions (asset needs no scripts).
-# None on the modifier: any driver there re-runs it on every frame.
+# drivers: unit scale from the active scene, no Python expressions (asset needs no scripts)
 drv = look.node_tree.animation_data.drivers
-check(all(d.driver.type == "AVERAGE" for d in drv) and len(drv) == 1, "look: one non-Python driver")
-check(not (mod.node_group.animation_data and mod.node_group.animation_data.drivers), "modifier: no driver")
+check(all(d.driver.type == "AVERAGE" for d in drv) and len(drv) == 1, f"{look.node_tree.name}: one non-Python driver")
+# a driver on the modifier group would re-evaluate it every frame
+check(not (mod.node_group.animation_data and mod.node_group.animation_data.drivers),
+      f"{mod.node_group.name}: no driver")
 check(abs(look.node_tree.nodes["Unit Scale"].outputs[0].default_value - 0.001) < 1e-9,
       "look reads the scene unit scale (0.001)")
 
@@ -170,7 +171,59 @@ check(mis.mean() < 0.001, f"perimeter/infill as in an exact slice on {1 - mis.me
 lo, hi = co.min(0), co.max(0)
 check(np.allclose(attr(me, "sf_center", 3)[0], [*(lo[:2] + hi[:2]) / 2, lo[2]], atol=1e-5),
       "sf_center = object-space bounding-box centre (seam), its z the lowest point (bed)")
+
+
+def stored_units(m):
+    """Model Units as the modifier packs it into sf_flat: 1 + m on flat faces, -m elsewhere."""
+    v = attr(m, FLAT_ATTR, 1)
+    return np.where(v > 0.5, v - 1.0, -v)
+
+
+def resolve(code, scale, k_max):
+    """mm per unit, as the look group reads the stored code with the scene's unit scale and
+    the object's largest scale factor (Auto carries the part's size in object units)."""
+    if code > AUTO_CODE / 2:
+        big = (code / AUTO_CODE - 1.0) * k_max > 1.0
+        return 1.0 if abs(scale - 1.0) <= 1e-6 and big else scale * 1000
+    return code if code > 0 else scale * 1000
+
+
+code = stored_units(me)
+check(np.allclose(code, AUTO_CODE * (1 + (hi - lo).max())) and resolve(code[0], 0.001, K.max()) == 1.0,
+      "Model Units Auto in a mm scene: 1 mm per unit")
+faces_mm = len(me.polygons)
 ev.to_mesh_clear()
+
+
+# --- Model Units: the same plate in a scene whose units were never changed ----------------
+def units_of(obj, units=None):
+    """(stored Model Units code, face count) of obj, with Model Units set (None: as is)."""
+    if units is not None:
+        library.set_input(obj.modifiers[MODIFIER_GROUP], "Model Units", units)
+        obj.update_tag()
+    e = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    m = e.to_mesh()
+    v, nf = stored_units(m), len(m.polygons)
+    e.to_mesh_clear()
+    check(np.ptp(v) <= 1e-5 * max(v[0], 1.0), f"{obj.name}: one Model Units value on the whole part")
+    return float(v[0]), nf
+
+
+sc.unit_settings.scale_length = 1.0  # Blender's default: 1 unit = 1 m
+c, nf = units_of(plate)
+check(resolve(c, 1.0, 30) == 1.0 and nf == faces_mm,
+      "Auto: a 30-unit part in an untouched scene is in mm, split as in the mm scene")
+check(resolve(units_of(plate, "Scene Units")[0], 1.0, 30) == 1000.0, "Scene Units: 1 unit = 1 m")
+check(abs(units_of(plate, "Inches")[0] - 25.4) < 1e-5, "Inches: 25.4 mm per unit, stored as such")
+bpy.ops.mesh.primitive_cube_add(size=0.03, location=(0, 0, 0.015))  # a 30 mm cube modelled in metres
+small = bpy.context.object
+small.name = "Metres"
+library.apply(small, path)
+check(resolve(units_of(small)[0], 1.0, 1) == 1000.0, "Auto: a 0.03-unit part in an untouched scene is in metres")
+c_small, c_plate = units_of(small)[0], units_of(plate, "Auto")[0]
+check(abs(resolve(c_small, 0.01, 1) - 10.0) < 1e-4 and abs(resolve(c_plate, 0.01, 30) - 10.0) < 1e-4,
+      "Auto: a scene unit scale the user set (0.01) is used as set")
+sc.unit_settings.scale_length = 0.001
 
 # --- the look group's outputs work in a user's own material ------------------------------
 outs = {s.name for s in look.node_tree.interface.items_tree if s.item_type == "SOCKET" and s.in_out == "OUTPUT"}
@@ -223,6 +276,31 @@ for how in ("moved by half a layer and tilted", "parented to a turned empty"):
     check(changed < 0.002, f"layers stay on the part {how}: {changed:.2%} of pixels change")
 plate.parent = None
 plate.matrix_world = pose
+
+# --- Auto counts the object's scale: in a scene whose units were never changed, a mesh in mm
+# scaled by 0.001 renders as with Model Units set to Metres --------------------------------
+sc.unit_settings.scale_length = 1.0
+plate.hide_render = True
+cam.parent = None
+bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=10.0, depth=6.0, location=(2.0, 0.0, 0.003))
+part = bpy.context.object
+part.scale = (0.001, 0.001, 0.001)
+part_mod, _ = library.apply(part, path, "Silk PLA")  # the material in Diagnostic View
+target = Vector((2.0095, 0.0, 0.006))  # the top's rim
+eye = target + Vector((0.6, -0.5, 0.8)).normalized() * 0.014
+cam.location, cam.rotation_euler = eye, (target - eye).to_track_quat("-Z", "Y").to_euler()
+cam.data.clip_start = 1e-4
+shots = []
+for units in ("Auto", "Metres"):
+    library.set_input(part_mod, "Model Units", units)
+    part.update_tag()
+    shots.append(diag_render(f"units_{units}"))
+changed = (np.abs(shots[0] - shots[1]).max(-1) > 0.1).mean()
+check((shots[0].max(-1) > 0.5).mean() > 0.5 and changed < 0.002,
+      f"Auto: a mm mesh at object scale 0.001 renders as in Metres ({changed:.2%} of pixels differ)")
+bpy.data.objects.remove(part)
+plate.hide_render = False
+sc.unit_settings.scale_length = 0.001
 diag.default_value = 0.0
 
 # --- a transform-only animation does not re-run the modifier ---------------------------

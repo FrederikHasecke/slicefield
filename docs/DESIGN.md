@@ -28,17 +28,28 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    The modifier reads neither the object's transform nor a driver, so it depends on the mesh
    alone and moving or animating the object never re-runs it: any driver on its node group,
    even one to a constant scene property, re-runs it on every frame. Applying it bakes the same
-   object-space data into the mesh, so an applied part keeps its look. Millimetres come from
-   the active scene's unit scale through a driver on a Value node in the look group: a Context
-   Property variable (*Active Scene*) in an *Averaged Value* driver, so no Python runs and the
-   driver still works after the asset is appended into another file.
+   object-space data into the mesh, so an applied part keeps its look.
+   Millimetres per scene unit come from the modifier's *Model Units* menu: a fixed unit, the
+   scene's unit scale, or *Auto* (default), which takes the scene's unit scale unless it is
+   still 1.0 and the part (its size times the object's scale) is larger than 1 unit; then the
+   mesh is in mm (a default STL import, which would otherwise be a 60 m boat). The scene's
+   unit scale comes from a driver on a Value node in the look group: a Context Property
+   variable (*Active Scene*) in an *Averaged Value* driver, so no Python runs and the driver
+   still works after the asset is appended into another file. The modifier stores what it
+   knows without the scene and the transform in `sf_flat` (`1 + m` on flat faces, `−m`
+   elsewhere, as EEVEE allows the material no further mesh attribute): `m` = mm per unit for a
+   fixed unit, 0 for Scene Units, 10⁶ × (1 + the part's size in object units) for Auto. The
+   look group resolves 0 and Auto with its driver and the object's largest scale factor; an
+   older modifier's 1/0 in `sf_flat` reads as 0. The segment search runs in scene units and
+   converts only the nearest distance, so the per-object value costs few nodes.
 3. **Outlines of flat tops come from the modifier.** A tread needs the distance to its layer's
    outline (perimeter bands vs infill). On a flat face (`|n_z| > 0.99999`) that outline is the
    face's own convex edges: the modifier takes the edges of flat faces that turn convex by more
    than 8° (or are open), so the foot of a boss on a top face, a concave edge, is not one, as in
    a slicer. It splits each flat triangle 4^k ways, k from its longest edge, until edges are
-   below 3 mm. The modifier has no units (see 2), so it takes object units as millimetres for a
-   part over 1 unit and as metres otherwise, and keeps the split between 1/8 and 1/64 of the
+   below 3 mm. The modifier knows neither the scene's units nor the object's scale (see 2), so it
+   takes object units as the fixed Model Units, else as millimetres for a part over 1 unit
+   and as metres otherwise, and keeps the split between 1/8 and 1/64 of the
    part's size, so a wrong guess (an unapplied object scale, a cm or inch scene) costs or
    loses little. It stores on every flat face the outline edges nearest its centre and its three
    corners (four segments, 8 face attributes). The nearest-edge search stretches Z by 10⁴, so

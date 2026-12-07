@@ -49,6 +49,22 @@ MAX_LEVEL = 6  # at most 4**6 triangles from one flat triangle
 ZSEP = 1e4  # the nearest-edge search stretches Z by this: only same-height outlines compete
 NCAND = 4  # outline segments stored per flat face: nearest to its centre and 3 corners
 
+# Model Units on the modifier: menu item -> mm per Blender unit (None: from the scene).
+UNITS = (("Auto", None), ("Scene Units", None), ("Millimetres", 1.0), ("Centimetres", 10.0),
+         ("Metres", 1000.0), ("Inches", 25.4))
+# Auto in a scene whose unit scale was never changed (1.0): a part larger than this many
+# units (its size times the object's scale) is a mesh in mm (a default STL import), a smaller
+# one is in metres.
+AUTO_MM_ABOVE = 1.0
+# The modifier hands Model Units (m) to the shader in sf_flat, as EEVEE allows no further
+# attribute: 1 + m on flat faces, -m elsewhere. m is mm per unit for a fixed unit, 0 for the
+# scene's unit scale, AUTO_CODE * (1 + the part's size in object units) for Auto. The modifier
+# reads neither a driver nor the object's transform (either would re-run it every frame), so
+# the shader resolves the last two with its driver and the object's scale. A copy from before Model Units stores 1 and 0; every copy of the shader tests flat as
+# > 0.5.
+FLAT_ATTR = "sf_flat"
+AUTO_CODE = 1e6
+
 # ----------------------------------------------------------------------------- settings
 # The material's inputs: (key, label, default, min, max, panel). Keys name the presets'
 # values; labels are what users see on the material.
