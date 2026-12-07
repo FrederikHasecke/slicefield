@@ -15,29 +15,47 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    `floor(z/h)` (riser) and `floor(z/h ∓ 0.5)` (tread). With `Z_EPS = 0.02 mm`, CAD heights
    in multiples of 0.05 mm sit ≥0.1 layer from any boundary, which avoids layer-parity
    flicker on flat CAD faces.
-2. **Frame and units.** Everything is in world space: the bed is world Z = 0, the build
-   direction world +Z, so a part prints the way it stands in the scene. Millimetres per unit
-   come from the modifier's *Model Units* menu: a fixed unit, the scene's unit scale, or
-   *Auto* (default), which takes the scene's unit scale unless it is still 1.0 and the part is
-   larger than 1 unit; then the mesh is in mm (a default STL import, which would otherwise be
-   a 60 m boat). The scene's unit scale comes from a driver on a Value node in the look group:
-   a Context Property variable (*Active Scene*) in an *Averaged Value* driver, so no Python
-   runs and the driver still works after the asset is appended into another file. The
-   modifier has no driver, since one would re-run it every frame. It stores what it knows
-   without the scene in `sf_flat` (`1 + m` on flat faces, `−m` elsewhere, as EEVEE allows the
-   material no further mesh attribute): `m` = mm per unit for a fixed unit, 0 for Scene Units,
-   10⁶ for Auto on a part larger than 1 unit, 0 for a smaller one. The look group resolves 0
-   and 10⁶ with its driver; an older modifier's 1/0 in `sf_flat` reads as 0. For the flat-face
-   split size, a modifier without a fixed unit takes a part larger than 1 unit as mm and a
-   smaller one as metres. The segment search runs in scene units and converts only the
-   nearest distance, so the per-object value costs few nodes (Cycles, plate macro, 320×240,
-   32 spp: 3.23–3.28 s before, 3.31 s after).
+2. **Print frame and units.** The part is sliced in its own frame: object space, stretched by
+   the object's scale per axis (the lengths of the object-to-world matrix's columns, so a point
+   maps as `K p` and a normal as `n / K`). The build direction is local +Z and the bed the
+   part's lowest point, which the modifier stores in the z of `sf_center`. A part prints as its
+   mesh lies, and the layers move with it however the object or its parents move. Exact for
+   any object transform; under a parent that is rotated against a non-uniformly scaled child
+   (shear) the layer height is approximate. Deforming meshes (armature, shape keys) are sliced
+   as they are deformed, so their layers move over the surface; holding them would take the
+   rest position and normal per pixel. The look's final normal goes back to world space for
+   the BSDF.
+   The modifier reads neither the object's transform nor a driver, so it depends on the mesh
+   alone and moving or animating the object never re-runs it: any driver on its node group,
+   even one to a constant scene property, re-runs it on every frame. Applying it bakes the same
+   object-space data into the mesh, so an applied part keeps its look.
+   Millimetres per scene unit come from the modifier's *Model Units* menu: a fixed unit, the
+   scene's unit scale, or *Auto* (default), which takes the scene's unit scale unless it is
+   still 1.0 and the part (its size times the object's scale) is larger than 1 unit; then the
+   mesh is in mm (a default STL import, which would otherwise be a 60 m boat). The scene's
+   unit scale comes from a driver on a Value node in the look group: a Context Property
+   variable (*Active Scene*) in an *Averaged Value* driver, so no Python runs and the driver
+   still works after the asset is appended into another file. The modifier stores what it
+   knows without the scene and the transform in `sf_flat` (`1 + m` on flat faces, `−m`
+   elsewhere, as EEVEE allows the material no further mesh attribute): `m` = mm per unit for a
+   fixed unit, 0 for Scene Units, and for Auto 10⁶ plus the part's extent on each axis in
+   object units (7 bits each, in quarter octaves). The look group resolves 0 and Auto with its
+   driver and the object's scale on each axis; an older modifier's 1/0 in `sf_flat` reads as 0.
+   The rounding moves Auto's 1-unit bound by up to 9 %: a part 1 to 1.09 units in size can go
+   either way, depending on how its size splits between mesh and object scale, so applying
+   the scale can switch it between mm and metres. Accepted: such a part is a 1 mm or a 1 m
+   part, neither of them a print in an untouched scene. The segment search runs in scene units and
+   converts only the nearest distance, so the per-object value costs few nodes.
 3. **Outlines of flat tops come from the modifier.** A tread needs the distance to its layer's
    outline (perimeter bands vs infill). On a flat face (`|n_z| > 0.99999`) that outline is the
    face's own convex edges: the modifier takes the edges of flat faces that turn convex by more
    than 8° (or are open), so the foot of a boss on a top face, a concave edge, is not one, as in
    a slicer. It splits each flat triangle 4^k ways, k from its longest edge, until edges are
-   below 3 mm, and stores on every flat face the outline edges nearest its centre and its three
+   below 3 mm. The modifier knows neither the scene's units nor the object's scale (see 2), so it
+   takes object units as the fixed Model Units, else as millimetres for a part over 1 unit
+   and as metres otherwise, and keeps the split between 1/8 and 1/64 of the
+   part's size, so a wrong guess (an unapplied object scale, a cm or inch scene) costs or
+   loses little. It stores on every flat face the outline edges nearest its centre and its three
    corners (four segments, 8 face attributes). The nearest-edge search stretches Z by 10⁴, so
    only outlines of the face's own height compete. The shader takes the nearest of the four in
    XY per pixel and ignores a segment more than h/2 above or below the pixel's unsmoothed
@@ -49,12 +67,15 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    four segments miss the nearest outline edge on more of the long thin triangles of an n-gon
    cap: 99.6-99.9 % on cylinder and cone caps and ramp tops. Below a flat top that meets a
    slope a slicer cuts the slope at the layer's mid-plane, so its outline lies
-   `(z − plane) / tan(slope)` further out than the face's edge (98.1-98.9 % agreement on 10°
+   `(z − plane) / tan(slope)` further out than the face's edge (98.0-98.9 % agreement on 10°
    and 45° ramps). Zero-height faces between a flat face and its side hide the convex rim
-   (97.6 % on a hemisphere bisected along an edge ring). The world matrix is applied whole, so
-   a sheared one (a turned child under a non-uniformly scaled parent) keeps the outline.
-   Unwelded triangles (an STL imported without merging) leave every edge open, so a part with
-   open edges is welded first; its open edges are marked sharp before, so it shades as before.
+   (97.6 % on a hemisphere bisected along an edge ring). The search runs in object space, so
+   under a non-uniform object scale the edge nearest in the print frame can be missing: with
+   the plate stretched in Y by its object scale, 99.95 % agree at 1.25×, 99.82 % at 2×, 99.71 %
+   at 4× and 99.29 % at 10×. Accepted: reading the scale would re-run the modifier on every
+   move. Unwelded triangles (an STL imported without merging) leave every edge open, so a part
+   with open edges is welded first; its open edges are marked sharp before, so it shades as
+   before.
 4. **Slopes use the slope.** Off flat faces the tread is a band between two risers, `h·a/√r`
    wide, and the distance to its outline is `τ·h·a/√r` (τ: position across the band). This is
    exact on a straight slope; on near-flat curved tops, where the band is wide and the slope
@@ -64,7 +85,7 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
 5. **Variation:** per-layer wall relief (flow banding) and per-road tread relief come
    from white noise keyed on layer and road index. Bed contact
    (`j=0`, facing down) is flat. Elevated undersides get deeper, rounder "bridge" roads.
-6. **Seam:** the modifier stores the part's bounding-box centre; the seam of each layer sits
+6. **Seam:** the modifier stores the part's bounding-box centre (x, y); the seam of each layer sits
    where the wall crosses the ray from there at angle φ (+Y, the back; or a white-noise angle
    per layer with Random Seam) and faces along it, so the ray leaving a loop marks one seam per
    loop it crosses. A loop the ray misses gets none. Walls within R of the seam tilt their

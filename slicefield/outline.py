@@ -1,14 +1,15 @@
 """The SliceField modifier: a Geometry Nodes group that prepares a mesh for the look.
 
 It stores, on every flat face, the outline segments of that face's layer nearest to it
-(split to SPLIT_MM first, so a few segments per face cover it), the object's centre for the
-seam, and the per-corner Phong data; it marks the outline edges sharp and assigns the
-material. Works in world space: bed = world Z 0, build direction = world +Z.
+(split to SPLIT_MM first, so a few segments per face cover it), the part's centre for the
+seam and its lowest point (the bed), and the per-corner Phong data; it marks the outline edges
+sharp and assigns the material. Works in object space (build direction = local +Z) and
+reads nothing of the object's transform, so moving or animating the object never re-runs it.
 """
 import bpy
 
-from .nodes import (AUTO_CODE, AUTO_MM_ABOVE, CONVEX_MIN, FLAT_ATTR, FLAT_NZ, MAX_LEVEL, NCAND,
-                    PHONG_ATTRS, SPLIT_MM, UNITS, ZSEP, layout)
+from .nodes import (AUTO_CODE, AUTO_LEVELS, AUTO_STEP, CONVEX_MIN, FLAT_ATTR, FLAT_NZ, MAX_LEVEL, NCAND, PHONG_ATTRS,
+                    SPLIT_DIV, SPLIT_MM, UNITS, ZSEP, layout)
 
 MODIFIER_GROUP = "SliceField"
 
@@ -82,54 +83,47 @@ def modifier_group(material):
         feed(_in(n, "Value"), v)
         return n.outputs["Geometry"]
 
-    def transform(geo, matrix):
-        """Move the points by a full matrix (with shear, which location, rotation and scale
-        cannot hold; 4.2's Transform Geometry has no matrix mode)."""
-        tp = node("FunctionNodeTransformPoint")
-        L.new(node("GeometryNodeInputPosition").outputs[0], tp.inputs["Vector"])
-        L.new(matrix, tp.inputs["Transform"])
-        n = node("GeometryNodeSetPosition")
-        feed(n.inputs["Geometry"], geo)
-        L.new(tp.outputs[0], n.inputs["Position"])
-        return n.outputs[0]
-
     gi = node("NodeGroupInput")
-    oi = node("GeometryNodeObjectInfo", transform_space="ORIGINAL")
-    L.new(node("GeometryNodeSelfObject").outputs[0], oi.inputs["Object"])
-    W = transform(gi.outputs["Geometry"], oi.outputs["Transform"])  # world space
-
-    def to_object(geo):
-        inv = node("FunctionNodeInvertMatrix")
-        L.new(oi.outputs["Transform"], inv.inputs["Matrix"])
-        return transform(geo, inv.outputs["Matrix"])
-
-    # Model Units, as far as it is known without the scene (a driver here would re-run the
-    # modifier every frame): mm per unit for a fixed unit, 0 for Scene Units, and for Auto
-    # AUTO_CODE on a part larger than AUTO_MM_ABOVE units, else 0. The shader resolves 0 and
-    # AUTO_CODE with the scene's unit scale (nodes.FLAT_ATTR).
+    # Object space, and no driver: the modifier depends on the mesh alone, so moving or
+    # animating the object never re-runs it (any driver on the group would, every frame).
+    W = gi.outputs["Geometry"]
     bb = node("GeometryNodeBoundBox")
     feed(bb.inputs[0], W)
     ext = node("ShaderNodeSeparateXYZ")
     L.new(vmath("SUBTRACT", bb.outputs["Max"], bb.outputs["Min"]), ext.inputs[0])
     size = math_("MAXIMUM", math_("MAXIMUM", ext.outputs[0], ext.outputs[1]), ext.outputs[2])
-    big = math_("GREATER_THAN", size, AUTO_MM_ABOVE)
+
+    # Model Units, as far as it is known without the scene and the object's scale: mm per
+    # unit for a fixed unit, 0 for Scene Units, and for Auto AUTO_CODE + the part's extents per
+    # axis in object units (nodes.auto_code). The shader resolves 0 and Auto with the scene's unit scale and the
+    # object's scale (nodes.FLAT_ATTR).
+    auto = AUTO_CODE
+    for i, e in enumerate((ext.outputs[0], ext.outputs[1], ext.outputs[2])):
+        q = math_("ROUND", math_("MULTIPLY", math_("LOGARITHM", math_("MAXIMUM", e, 2.0 ** -16), 2.0), AUTO_STEP))
+        q = math_("MINIMUM", math_("ADD", q, AUTO_LEVELS // 2), AUTO_LEVELS - 1)
+        auto = math_("ADD", auto, math_("MULTIPLY", q, float(AUTO_LEVELS ** i)))
     menu = node("GeometryNodeMenuSwitch", data_type="FLOAT")
     # Rename the two default items and append the rest, so item identifiers follow menu order
     # (library.set_input relies on it where Blender 4.2 does not expose them).
     for i, (name, mm) in enumerate(UNITS):
         item = menu.enum_items[i] if i < len(menu.enum_items) else menu.enum_items.new(name)
         item.name = name
-        feed(_in(menu, name), math_("MULTIPLY", big, AUTO_CODE) if name == "Auto" else mm or 0.0)
+        feed(_in(menu, name), auto if name == "Auto" else mm or 0.0)
     L.new(gi.outputs["Model Units"], menu.inputs["Menu"])
     ng.interface.items_tree["Model Units"].default_value = "Auto"
     units = menu.outputs[0]
-    # Split size: exact for a fixed unit; otherwise a part larger than AUTO_MM_ABOVE units is
-    # taken as mm and a smaller one as metres.
+    # Split size in object units (the object's scale is unknown here): SPLIT_MM in the fixed
+    # unit; otherwise in mm for a part larger than 1 unit, else in metres. Kept within
+    # 1/SPLIT_DIV of the part's size, so a wrong guess (object scale, cm or inch scenes)
+    # costs or loses little.
     fixed = math_("MULTIPLY", math_("GREATER_THAN", units, 0.0), math_("LESS_THAN", units, AUTO_CODE * 0.5))
+    big = math_("GREATER_THAN", size, 1.0)
     guess = math_("ADD", big, math_("MULTIPLY", math_("SUBTRACT", 1.0, big), 1000.0))
     mm_split = math_("ADD", math_("MULTIPLY", fixed, units),
                      math_("MULTIPLY", math_("SUBTRACT", 1.0, fixed), guess))
-    split = math_("DIVIDE", SPLIT_MM, mm_split)  # SPLIT_MM in scene units
+    split = math_("DIVIDE", SPLIT_MM, mm_split)
+    split = math_("MINIMUM", math_("MAXIMUM", split, math_("DIVIDE", size, SPLIT_DIV[1])),
+                  math_("DIVIDE", size, SPLIT_DIV[0]))
 
     # Weld coincident vertices first (an STL imported without merging), so only the part's own
     # boundary is open. Open edges are marked sharp before, so the part shades as it did.
@@ -227,14 +221,22 @@ def modifier_group(material):
     j2 = node("GeometryNodeJoinGeometry")
     L.new(out, j2.inputs[0])
     L.new(store(R, FLAT_ATTR, "FLOAT", "FACE", math_("MULTIPLY", units, -1.0)), j2.inputs[0])
+    # x, y: the centre of the bounding box (seam); z: its bottom, the bed
     mid = node("ShaderNodeVectorMath", operation="SCALE")
     feed(mid.inputs[0], vmath("ADD", bb.outputs["Min"], bb.outputs["Max"]))
     mid.inputs["Scale"].default_value = 0.5
-    geo = store(j2.outputs[0], "sf_center", "FLOAT_VECTOR", "POINT", mid.outputs[0])
+    cxy, bmin = node("ShaderNodeSeparateXYZ"), node("ShaderNodeSeparateXYZ")
+    L.new(mid.outputs[0], cxy.inputs[0])
+    L.new(bb.outputs["Min"], bmin.inputs[0])
+    cb = node("ShaderNodeCombineXYZ")
+    L.new(cxy.outputs[0], cb.inputs[0])
+    L.new(cxy.outputs[1], cb.inputs[1])
+    L.new(bmin.outputs[2], cb.inputs[2])
+    geo = store(j2.outputs[0], "sf_center", "FLOAT_VECTOR", "POINT", cb.outputs[0])
     mg = node("GeometryNodeMergeByDistance")
     feed(mg.inputs["Geometry"], geo)
     feed(mg.inputs["Distance"], math_("MULTIPLY", split, 1e-5))
-    geo = to_object(mg.outputs[0])
+    geo = mg.outputs[0]
 
     # Phong data on the final mesh: per corner n n^T (diagonal, off-diagonal) and (p.n) n.
     # Normal on the corner domain is the face normal in a file from before 4.4 (the release is

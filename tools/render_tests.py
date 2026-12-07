@@ -5,7 +5,7 @@
         [--macro-dist 0.016] [--diagnostic] [--cpu] [--threads N] [--out DIR]
 --cpu skips the GPU (the default uses the first GPU backend that works). Render threads
 default to $SF_THREADS, else 2.
-Meshes stand on the bed (world Z 0, +Z = build direction) at real size in the scene's units.
+Meshes are built along their own +Z from their lowest point, at real size in the scene's units.
 Renders and apply_report.json go to DIR/renders, the built library to DIR/library
 (default DIR: ./out).
 The source scene is opened read-only (never saved).

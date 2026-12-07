@@ -32,13 +32,16 @@ The previews and the video use the 3DBenchy by Daniel Norée and Paulo Kiefe of 
 
 ## Quick start
 
-1. **Place** the model on the bed: world Z = 0 is the bed and +Z the build direction.
+1. **Orient** the mesh as it prints: the object's own +Z is the build direction and its lowest
+   point sits on the bed. A part you turned in Object Mode prints as its mesh lies: apply the
+   rotation (*Ctrl A → Rotation*) to print it as it stands. Afterwards move, turn, parent or
+   animate the object freely: the layers stay on the part and nothing is sliced again.
 2. **Drag *SliceField*** from the Asset Browser onto the object, or *Add Modifier → SliceField*.
 3. **Check the units** in the modifier's *Model Units*. *Auto* reads an STL imported in mm as
    mm, with nothing to change in the scene: it takes the scene's Unit Scale once you have set
    one, and in a scene left at 1.0 it reads a part larger than 1 unit as mm and a smaller one
-   as metres. Pick *Millimetres*, *Centimetres*, *Metres*, *Inches* or *Scene Units* to say it
-   outright.
+   as metres (the object's scale counts). Pick *Millimetres*, *Centimetres*, *Metres*,
+   *Inches* or *Scene Units* to say it outright.
 4. **Pick a filament** in the modifier's *Material* field, and set its colour in *Material
    Properties*.
 5. **Render** in Cycles or EEVEE.
@@ -54,6 +57,8 @@ The previews and the video use the 3DBenchy by Daniel Norée and Paulo Kiefe of 
 - **Cycles and EEVEE.** A regular node material; objects that share a material share its
   settings.
 - **Your mesh stays yours.** A modifier, not an edit: remove it to get the mesh back.
+- **Sliced once.** The layers are fixed to the part like a real print. Moving or animating
+  the object costs no time per frame.
 
 ## Gallery
 
