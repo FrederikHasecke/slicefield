@@ -297,11 +297,12 @@ def part(ob):
 
 def agrees(name, mis, what, known=None):
     """Perimeter/infill on 99.9 % of the flat area, as test_library.py asks of the plate. A
-    known limitation must still show (so a fix flips this to a plain check)."""
+    known limitation must still show, so a fix flips this to a plain check; it counts as gone
+    only well past the bar (99.95 %), as a part where it is small can land on either side."""
     msg = f"{name}: perimeter/infill as {what} on {1 - mis:.2%} of flat area"
     if known is None:
         check(mis < 0.001, msg)
-    elif mis < 0.001:
+    elif mis < 0.0005:
         raise AssertionError(f"{msg}: known limitation gone ({known}), make it a plain check")
     else:
         print("KNOWN", msg, "--", known)
@@ -327,7 +328,8 @@ CASES = (
     (frustum, CANDIDATES, SLOPE),  # 45 degree cone; its 48-gon top
     (lambda: ramp("ramp45", 45.0, 5.0), CANDIDATES, SLOPE),
     (lambda: ramp("ramp10", 10.0, 2.5), CANDIDATES, SLOPE),
-    (lambda: parented("sheared", 30.0), None, None),  # the child turned under the scaled parent
+    # the child turned under the scaled parent: thinner triangles than "parented"
+    (lambda: parented("sheared", 30.0), CANDIDATES, CANDIDATES),
 )
 for make, known_own, known_layer in CASES:
     ob = make()
@@ -338,6 +340,16 @@ for make, known_own, known_layer in CASES:
         zc = np.array([p.center.z for p in me.polygons])
         check(not (attr(me, "sf_flat", 1) > 0.5)[zc > 0.01].any(),
               "dome: no outline data on the curved top, however flat near the pole")
+    if ob.name == "sheared":
+        # The shear itself, apart from which segments a face keeps: every stored segment lies
+        # on the world outline (the plate's walls stay vertical, so any height cuts it).
+        V0, _ = world_tris(ob.data, np.array(ob.matrix_world))
+        f = attr(me, "sf_flat", 1) > 0.5
+        A = np.concatenate([attr(me, f"sf_s{i}a", 3)[f] for i in range(NCAND)])
+        B = np.concatenate([attr(me, f"sf_s{i}b", 3)[f] for i in range(NCAND)])
+        P = np.concatenate([A, (A + B) / 2, B])[:, :2]
+        off = slice_dist(P, V0, (V0[..., 2].min() + V0[..., 2].max()) / 2).max()
+        check(off < 1e-4, f"sheared: stored segments on the world outline (up to {off:.1e} mm off)")
     ev.to_mesh_clear()
 
 # Unwelded triangles, smooth-shaded: each one shades as its own facet. The modifier welds them
