@@ -145,7 +145,7 @@ check(flat.mean() > 0.3, f"flat faces carry outline data ({flat.mean():.0%} of t
 T, poly = T[flat], poly[flat]
 area = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) / 2
 rng = np.random.default_rng(0)
-n = 20000
+n = 200000  # the error rate is ~0.06 %: 20000 samples left it within noise of the 0.1 % bound
 k = rng.choice(len(T), n, p=area / area.sum())
 p = np.einsum("nc,ncd->nd", rng.dirichlet((1, 1, 1), n), T[k])
 f = poly[k]
