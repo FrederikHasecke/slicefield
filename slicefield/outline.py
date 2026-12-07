@@ -125,6 +125,27 @@ def modifier_group(material):
     split = math_("MINIMUM", math_("MAXIMUM", split, math_("DIVIDE", size, SPLIT_DIV[1])),
                   math_("DIVIDE", size, SPLIT_DIV[0]))
 
+    # Weld coincident vertices first (an STL imported without merging), so only the part's own
+    # boundary is open. Open edges are marked sharp before, so the part shades as it did.
+    seams = node("GeometryNodeSetShadeSmooth", domain="EDGE")
+    feed(seams.inputs["Geometry"], W)
+    was_open = math_("LESS_THAN", node("GeometryNodeInputMeshEdgeNeighbors").outputs["Face Count"], 1.5)
+    feed(seams.inputs["Selection"], was_open)
+    seams.inputs["Shade Smooth"].default_value = False
+    weld = node("GeometryNodeMergeByDistance")
+    feed(weld.inputs["Geometry"], seams.outputs[0])
+    feed(weld.inputs["Selection"], math_("GREATER_THAN", on_domain("POINT", "FLOAT", was_open), 0.0))
+    feed(weld.inputs["Distance"], math_("MULTIPLY", split, 1e-5))
+    # Both copy the mesh, even with nothing selected: skip them on a closed part.
+    any_open = node("GeometryNodeAttributeStatistic", data_type="FLOAT", domain="EDGE")
+    feed(any_open.inputs["Geometry"], W)
+    feed(any_open.inputs["Attribute"], was_open)
+    sw = node("GeometryNodeSwitch", input_type="GEOMETRY")
+    feed(_in(sw, "Switch"), math_("GREATER_THAN", any_open.outputs["Max"], 0.5))
+    feed(_in(sw, "False"), W)
+    feed(_in(sw, "True"), weld.outputs[0])
+    W = _out(sw, "Output")
+
     nz = node("ShaderNodeSeparateXYZ")
     L.new(node("GeometryNodeInputNormal").outputs[0], nz.inputs[0])
     flat = math_("GREATER_THAN", math_("ABSOLUTE", nz.outputs[2]), FLAT_NZ)
@@ -218,7 +239,28 @@ def modifier_group(material):
     geo = mg.outputs[0]
 
     # Phong data on the final mesh: per corner n n^T (diagonal, off-diagonal) and (p.n) n.
-    nrm = node("GeometryNodeInputNormal").outputs[0]
+    # Normal on the corner domain is the face normal in a file from before 4.4 (the release is
+    # built on 4.2), so build the corner normals: split the smooth fans where Blender ends them
+    # (sharp edges, flat-shaded faces, edges without exactly two faces: the split flat faces
+    # leave the rim open), take the vertex normal there and the face normal on flat-shaded faces.
+    # Corners keep their order through Split Edges.
+    smooth = node("GeometryNodeInputShadeSmooth").outputs[0]
+    sharp_face = math_("SUBTRACT", 1.0, smooth)
+    nonmanifold = math_("GREATER_THAN", math_("ABSOLUTE", math_(
+        "SUBTRACT", node("GeometryNodeInputMeshEdgeNeighbors").outputs["Face Count"], 2.0)), 0.5)
+    cut = math_("MAXIMUM", math_("MAXIMUM", nonmanifold,
+                                 math_("SUBTRACT", 1.0, node("GeometryNodeInputEdgeSmooth").outputs[0])),
+                on_domain("EDGE", "FLOAT", on_domain("FACE", "FLOAT", sharp_face)))
+    fans = node("GeometryNodeSplitEdges")
+    feed(fans.inputs["Mesh"], geo)
+    feed(fans.inputs["Selection"], math_("GREATER_THAN", cut, 0.0))
+    n_in = node("GeometryNodeInputNormal").outputs[0]
+    sw = node("GeometryNodeSwitch", input_type="VECTOR")
+    feed(_in(sw, "Switch"), smooth)
+    feed(_in(sw, "False"), on_domain("FACE", "FLOAT_VECTOR", n_in))
+    feed(_in(sw, "True"), on_domain("POINT", "FLOAT_VECTOR", n_in))
+    nrm = sample_index(fans.outputs[0], "FLOAT_VECTOR", "CORNER", _out(sw, "Output"),
+                       node("GeometryNodeInputIndex").outputs[0])
     sep = node("ShaderNodeSeparateXYZ")
     L.new(nrm, sep.inputs[0])
     off = node("ShaderNodeCombineXYZ")

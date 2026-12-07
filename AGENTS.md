@@ -33,7 +33,8 @@
   a machine-wide lock, so parallel sessions queue instead of loading every core.
   Do not call `blender` bare for a check.
   - `tools/check.sh fast` (default): `tests/test_library.py`: build the library, append it
-    into a fresh file, check the modifier's outline data against an exact slice.
+    into a fresh file, check the modifier's outline data against an exact slice;
+    `tests/test_models.py`: the same on more shapes, with the known limitations marked.
   - `tools/check.sh render`: render regression check, Cycles on the CPU and EEVEE on
     Mesa's software OpenGL (no GPU), about 30 s.
   - `tools/check.sh run CMD...`: any other heavy job (a render) under the same cap.

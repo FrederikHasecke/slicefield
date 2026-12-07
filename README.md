@@ -160,6 +160,28 @@ without the sparkle of the Cycles render.
 - **Near-flat curved tops** (a dome's apex, the top of a head) estimate the outline from the
   slope; in close-ups the infill there can show oval patches.
 
+## Performance
+
+SliceField against the same part with a plain Principled BSDF of the same colour, roughness,
+metallic, transmission and subsurface (weight, scale and radius): same scene (one sun, plain
+world), camera (the part fills 90 % of the frame), 1280 × 720, 128 samples, no adaptive
+sampling or denoising. Render is one F12 render in Cycles on the GPU (scene sync, the modifier
+and path tracing), median of 5 after a warm-up render; modifier is the object's evaluation
+with the modifier minus without, median of 7.
+
+| Part | Size (mm) | Triangles | Modifier | Render, plain | Render, SliceField |
+|---|---|--:|--:|--:|--:|
+| 3DBenchy | 60 × 31 × 48 | 225,154 | 89 ms | 0.81 s | 1.59 s (×1.97) |
+| Sculpt (displaced icosphere) | 42.2 × 42 × 41.8 | 327,680 | 74 ms | 0.78 s | 1.38 s (×1.78) |
+| Suzanne, smooth | 54.7 × 34.1 × 39.4 | 968 | 0.7 ms | 0.68 s | 1.08 s (×1.57) |
+| Plate | 200 × 200 × 2 | 12 | 7.7 ms | 0.60 s | 1.04 s (×1.74) |
+| Bracket (CAD, bevelled) | 60 × 40 × 20 | 6,760 | 45 ms | 0.91 s | 1.70 s (×1.87) |
+
+Blender 5.3.0, NVIDIA GeForce RTX 3080 Ti (OptiX), Intel Core i7-13700K limited to 2 threads.
+The modifier splits large flat faces (the plate's 12 triangles become 24,584, the bracket's
+6,760 become 72,716). Made with
+`tools/check.sh run blender -b --factory-startup --python tools/perf.py -- --stl 3DBenchy.stl`.
+
 ## Coming from the add-on (0.4 and earlier)
 
 Files made with the add-on keep rendering: everything the look needs is saved in the file (field
