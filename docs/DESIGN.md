@@ -71,9 +71,12 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    normal: `w = smoothstep(1 − R·n_s / 0.25)`, normal = normalize(mix(n, n_s, w)), with
    `R = 2(n·V)n − V`. It depends on the smooth normal only, so coarse and dense meshes match.
 9. **Smooth shading:** the shader uses the Phong-tessellated surface (shape factor 0.75;
-   per-corner `n nᵀ` and `(p·n) n` stored by the modifier on the final mesh, so Bevel,
-   Subdivision or Weighted Normal above it count), so layer lines on low-poly smooth meshes
-   come out round. Phong tessellation is only C0, so on very coarse meshes layer lines can kink
+   per-corner `n nᵀ` and `(p·n) n` stored by the modifier on the final mesh, so Bevel or
+   Subdivision above it count), so layer lines on low-poly smooth meshes
+   come out round. The modifier builds the corner normals from smooth fans and sharp edges, as
+   Blender shades them without custom normals: its Normal node gives face normals on corners
+   in a file from before 4.4, and the release is built on 4.2. Custom normals (Weighted
+   Normal) do not count. Phong tessellation is only C0, so on very coarse meshes layer lines can kink
    slightly at triangle edges, and the silhouette stays polygonal.
    On shallow slopes both fade to the facet: from a 25° slope (of the smooth normal) down to 5°
    the Phong offset goes to zero and the normal that sets the staircase (riser share, wall

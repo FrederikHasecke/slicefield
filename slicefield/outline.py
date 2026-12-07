@@ -201,7 +201,28 @@ def modifier_group(material):
     geo = to_object(mg.outputs[0])
 
     # Phong data on the final mesh: per corner n n^T (diagonal, off-diagonal) and (p.n) n.
-    nrm = node("GeometryNodeInputNormal").outputs[0]
+    # Normal on the corner domain is the face normal in a file from before 4.4 (the release is
+    # built on 4.2), so build the corner normals: split the smooth fans where Blender ends them
+    # (sharp edges, flat-shaded faces, edges without exactly two faces: the split flat faces
+    # leave the rim open), take the vertex normal there and the face normal on flat-shaded faces.
+    # Corners keep their order through Split Edges.
+    smooth = node("GeometryNodeInputShadeSmooth").outputs[0]
+    sharp_face = math_("SUBTRACT", 1.0, smooth)
+    nonmanifold = math_("GREATER_THAN", math_("ABSOLUTE", math_(
+        "SUBTRACT", node("GeometryNodeInputMeshEdgeNeighbors").outputs["Face Count"], 2.0)), 0.5)
+    cut = math_("MAXIMUM", math_("MAXIMUM", nonmanifold,
+                                 math_("SUBTRACT", 1.0, node("GeometryNodeInputEdgeSmooth").outputs[0])),
+                on_domain("EDGE", "FLOAT", on_domain("FACE", "FLOAT", sharp_face)))
+    fans = node("GeometryNodeSplitEdges")
+    feed(fans.inputs["Mesh"], geo)
+    feed(fans.inputs["Selection"], math_("GREATER_THAN", cut, 0.0))
+    n_in = node("GeometryNodeInputNormal").outputs[0]
+    sw = node("GeometryNodeSwitch", input_type="VECTOR")
+    feed(_in(sw, "Switch"), smooth)
+    feed(_in(sw, "False"), on_domain("FACE", "FLOAT_VECTOR", n_in))
+    feed(_in(sw, "True"), on_domain("POINT", "FLOAT_VECTOR", n_in))
+    nrm = sample_index(fans.outputs[0], "FLOAT_VECTOR", "CORNER", _out(sw, "Output"),
+                       node("GeometryNodeInputIndex").outputs[0])
     sep = node("ShaderNodeSeparateXYZ")
     L.new(nrm, sep.inputs[0])
     off = node("ShaderNodeCombineXYZ")

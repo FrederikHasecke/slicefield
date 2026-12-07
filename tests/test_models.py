@@ -263,6 +263,10 @@ def part(ob):
     W = np.array(ob.matrix_world)
     V0, _ = world_tris(ob.data, W)
     library.apply(ob, LIB, "PLA")
+    # The release is built on 4.2; Blender 4.4+ loads its Normal nodes with legacy corner normals.
+    for n in bpy.data.node_groups["SliceField"].nodes:
+        if hasattr(n, "legacy_corner_normals"):
+            n.legacy_corner_normals = True
     ev, me = evaluate(ob)
     T, poly = world_tris(me, W)
     name = ob.name
