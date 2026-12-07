@@ -6,7 +6,7 @@
 schema_version = "1.0.0"
 
 id = "slicefield"
-version = "1.0.1"  # x-release-please-version
+version = "1.1.0"  # x-release-please-version
 name = "SliceField"
 tagline = "FDM 3D-print look: layer lines, perimeters, infill, seams"
 maintainer = "Frederik Hasecke <frederik.hasecke@googlemail.com>"
@@ -17,4 +17,4 @@ license = ["SPDX:CC0-1.0"]
 tags = ["Geometry Nodes", "Material"]
 
 [asset_library]
-remote_url = "https://frederikhasecke.github.io/slicefield/library/v1.0.1/"  # x-release-please-version
+remote_url = "https://frederikhasecke.github.io/slicefield/library/v1.1.0/"  # x-release-please-version
