@@ -278,36 +278,37 @@ plate.parent = None
 plate.matrix_world = pose
 
 # --- Auto counts the object's scale: in a scene whose units were never changed, a mesh in mm
-# scaled by 0.001 renders as with Model Units set to Metres --------------------------------
+# renders as Metres at object scale 0.001 and as Millimetres at scale 1 ----------------------
 sc.unit_settings.scale_length = 1.0
 plate.hide_render = True
 cam.parent = None
-bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=10.0, depth=6.0, location=(2.0, 0.0, 0.003))
-part = bpy.context.object
-part.scale = (0.001, 0.001, 0.001)
-part_mod, _ = library.apply(part, path, "Silk PLA")  # the material in Diagnostic View
-target = Vector((2.0095, 0.0, 0.006))  # the top's rim
-eye = target + Vector((0.6, -0.5, 0.8)).normalized() * 0.014
-cam.location, cam.rotation_euler = eye, (target - eye).to_track_quat("-Z", "Y").to_euler()
 cam.data.clip_start = 1e-4
-shots = []
-for units in ("Auto", "Metres"):
-    library.set_input(part_mod, "Model Units", units)
-    part.update_tag()
-    shots.append(diag_render(f"units_{units}"))
-changed = (np.abs(shots[0] - shots[1]).max(-1) > 0.1).mean()
-check((shots[0].max(-1) > 0.5).mean() > 0.5 and changed < 0.002,
-      f"Auto: a mm mesh at object scale 0.001 renders as in Metres ({changed:.2%} of pixels differ)")
+bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=10.0, depth=6.0)
+part = bpy.context.object
+part_mod, _ = library.apply(part, path, "Silk PLA")  # the material in Diagnostic View
+for k, units in ((0.001, "Metres"), (1.0, "Millimetres")):
+    part.scale, part.location = (k, k, k), (2.0, 0.0, 3.0 * k)
+    target = Vector((2.0 + 9.5 * k, 0.0, 6.0 * k))  # the top's rim
+    eye = target + Vector((0.6, -0.5, 0.8)).normalized() * 14.0 * k
+    cam.location, cam.rotation_euler = eye, (target - eye).to_track_quat("-Z", "Y").to_euler()
+    shots = []
+    for u in ("Auto", units):
+        library.set_input(part_mod, "Model Units", u)
+        part.update_tag()
+        shots.append(diag_render(f"units_{k}_{u}"))
+    changed = (np.abs(shots[0] - shots[1]).max(-1) > 0.1).mean()
+    check((shots[0].max(-1) > 0.5).mean() > 0.5 and changed < 0.002,
+          f"Auto: a mm mesh at object scale {k} renders as {units} ({changed:.2%} of pixels differ)")
 bpy.data.objects.remove(part)
 plate.hide_render = False
 sc.unit_settings.scale_length = 0.001
 diag.default_value = 0.0
 
 # --- a transform-only animation does not re-run the modifier ---------------------------
-for f, loc, rz in ((1, (40, 0, 0), 30), (12, (80, 20, 10), 120)):
-    plate.location, plate.rotation_euler = loc, (0, 0, math.radians(rz))
-    plate.keyframe_insert("location", frame=f)
-    plate.keyframe_insert("rotation_euler", frame=f)
+for f, loc, rz, k in ((1, (40, 0, 0), 30, 1.0), (12, (80, 20, 10), 120, 1.5)):
+    plate.location, plate.rotation_euler, plate.scale = loc, (0, 0, math.radians(rz)), K * k
+    for prop in ("location", "rotation_euler", "scale"):  # the scale counts in the look only
+        plate.keyframe_insert(prop, frame=f)
 sc.frame_set(1)
 runs, times = set(), []
 for f in range(2, 13):
@@ -316,7 +317,7 @@ for f in range(2, 13):
     times.append(time.perf_counter() - t0)
     ev = plate.evaluated_get(bpy.context.evaluated_depsgraph_get())
     runs.add(ev.modifiers[mod.name].execution_time)
-check(len(runs) == 1, f"moving the part re-runs the modifier on {len(runs) - 1 or 0} of 11 frames "
+check(len(runs) == 1, f"moving, turning and scaling the part re-runs the modifier on {len(runs) - 1 or 0} of 11 frames "
       f"(frame change {statistics.median(times) * 1e3:.2f} ms, modifier {max(runs) * 1e3:.1f} ms)")
 plate.animation_data_clear()
 
