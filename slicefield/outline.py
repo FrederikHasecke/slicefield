@@ -122,9 +122,11 @@ def modifier_group(material):
     size = math_("MAXIMUM", math_("MAXIMUM", ext.outputs[0], ext.outputs[1]), ext.outputs[2])
     big = math_("GREATER_THAN", size, AUTO_MM_ABOVE)
     menu = node("GeometryNodeMenuSwitch", data_type="FLOAT")
-    menu.enum_items.clear()
-    for name, mm in UNITS:
-        menu.enum_items.new(name)
+    # Rename the two default items and append the rest, so item identifiers follow menu order
+    # (library.set_input relies on it where Blender 4.2 does not expose them).
+    for i, (name, mm) in enumerate(UNITS):
+        item = menu.enum_items[i] if i < len(menu.enum_items) else menu.enum_items.new(name)
+        item.name = name
         feed(_in(menu, name), math_("MULTIPLY", big, AUTO_CODE) if name == "Auto" else mm or 0.0)
     L.new(gi.outputs["Model Units"], menu.inputs["Menu"])
     ng.interface.items_tree["Model Units"].default_value = "Auto"

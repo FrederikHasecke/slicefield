@@ -147,9 +147,9 @@ def set_input(mod, name, value):
     if hasattr(mod, "properties"):
         getattr(mod.properties.inputs, item.identifier).value = value
     else:
-        if item.socket_type == "NodeSocketMenu":  # stored as the menu item's identifier
+        if item.socket_type == "NodeSocketMenu":  # stored as the item's identifier = its index
             switch = next(n for n in mod.node_group.nodes if n.bl_idname == "GeometryNodeMenuSwitch")
-            value = switch.enum_items[value].identifier
+            value = [e.name for e in switch.enum_items].index(value)
         mod[item.identifier] = value
 
 
