@@ -90,7 +90,7 @@ def build(folder):
     mark(mod, "SliceField",
          "Makes a mesh look FDM 3D printed: layer lines, perimeters and infill on flat tops, "
          "seams. Pick a filament material in the modifier. Bed = world Z 0, built along +Z, "
-         f"millimetres from the scene's unit scale. (SliceField {version()})",
+         f"the mesh's units in Model Units. (SliceField {version()})",
          ("3D print", "FDM", "material"))
     for p, mat in mats.items():
         mark(mat, "SliceField/Filaments",
@@ -141,12 +141,16 @@ def apply(obj, path, preset=DEFAULT_PRESET):
 
 
 def set_input(mod, name, value):
-    """Set a Geometry Nodes modifier input (Blender 5.x keeps them under .properties)."""
-    ident = mod.node_group.interface.items_tree[name].identifier
+    """Set a Geometry Nodes modifier input (Blender 5.x keeps them under .properties). A menu
+    input takes the item's name."""
+    item = mod.node_group.interface.items_tree[name]
     if hasattr(mod, "properties"):
-        getattr(mod.properties.inputs, ident).value = value
+        getattr(mod.properties.inputs, item.identifier).value = value
     else:
-        mod[ident] = value
+        if item.socket_type == "NodeSocketMenu":  # stored as the menu item's identifier
+            switch = next(n for n in mod.node_group.nodes if n.bl_idname == "GeometryNodeMenuSwitch")
+            value = switch.enum_items[value].identifier
+        mod[item.identifier] = value
 
 
 def look_of(mat):

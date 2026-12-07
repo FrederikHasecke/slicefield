@@ -9,8 +9,9 @@ import math
 
 import bpy
 
-from .nodes import (BED_BEAD, BRIDGE_BEAD, CLAMP, CLOSED, GLINT_FRAC, GLINT_TILT, GROUP_OUTPUTS,
-                    MOTTLE_GAIN, MOTTLE_LAYER, MOTTLE_MM, MOTTLE_ROAD, NCAND, OCC_T, PANELS, PHONG,
+from .nodes import (AUTO_CODE, BED_BEAD, BRIDGE_BEAD, CLAMP, CLOSED, FLAT_ATTR, GLINT_FRAC,
+                    GLINT_TILT, GROUP_OUTPUTS, MOTTLE_GAIN, MOTTLE_LAYER, MOTTLE_MM, MOTTLE_ROAD,
+                    NCAND, OCC_T, PANELS, PHONG,
                     PHONG_ATTRS, PHONG_MAX, SEAM_R, SEAM_ZIT, SETTINGS, SMOOTH_SLOPE, STREAK_PITCH,
                     STREAK_TILT, STREAK_TONE, SUBSURFACE_MM, TOP_BEAD, WALL_BEAD, Z_EPS, G, S,
                     scale_driver)
@@ -43,7 +44,13 @@ def look_group():
     h = P["layer_height"]
     sv = g.node("ShaderNodeValue", 0, label="Scene unit scale (driver)", name="Unit Scale")
     scale_driver(sv.outputs[0])
-    mmpu = S(g, sv.outputs[0], 0) * 1000.0
+    # mm per unit from the modifier's Model Units, packed into sf_flat (nodes.FLAT_ATTR). The
+    # scene terms are constants of the compiled shader (the driver value).
+    flat_v = g.attr(FLAT_ATTR, "Fac")
+    stored = g.mx(flat_v - 1.0, 0.0) + g.mx(-flat_v, 0.0)
+    scene_mm = S(g, sv.outputs[0], 0) * 1000.0
+    auto_mm = g.sel(g.m("COMPARE", S(g, sv.outputs[0], 0), 1.0, 1e-6), scene_mm, 1.0)
+    mmpu = g.sel(stored > 0.0, scene_mm, g.sel(stored > AUTO_CODE * 0.5, stored, auto_mm))
     tc = g.node("ShaderNodeTexCoord", 0)
     Po, No = S(g, tc.outputs["Object"], 0), S(g, tc.outputs["Normal"], 0)
     ax = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
@@ -66,8 +73,9 @@ def look_group():
     off_mm = g.vm("LENGTH", g.to_world(off, "VECTOR"), out=1) * mmpu
     fade = g.mn(g.mx(2.0 - off_mm / PHONG_MAX, 0.0), 1.0) * st
     Pw = g.to_world(g.vm("ADD", Po, g.vm("SCALE", off, fade)), "POINT")
-    x, y, z = (g.dot(Pw, e) * mmpu for e in ax)
-    z_flat = g.dot(g.to_world(Po, "POINT"), ax[2]) * mmpu  # Phong lowers rims; outlines sit on the mesh
+    xu, yu, zu = (g.dot(Pw, e) for e in ax)  # scene units
+    x, y, z = xu * mmpu, yu * mmpu, zu * mmpu
+    zu_flat = g.dot(g.to_world(Po, "POINT"), ax[2])  # Phong lowers rims; outlines sit on the mesh
     Ng = g.vm("NORMALIZE", S(g, g.node("ShaderNodeNewGeometry", 0).outputs["True Normal"], 0))
     Ns = g.vm("NORMALIZE", g.vm("ADD", g.vm("SCALE", Ng, 1.0 - st), g.vm("SCALE", Np, st)))
     nz = g.dot(Ns, ax[2])
@@ -87,24 +95,27 @@ def look_group():
     j_tread = g.floor(q - s * 0.5)
 
     # --- tread distance to the outline: nearest stored segment on flat faces --------------
+    # In scene units, so the segments need no conversion; only the nearest distance does.
     best = gxb = gyb = None
+    half_h = h * 0.5 / mmpu
     for i in range(NCAND):
         A, B = g.attr(f"sf_s{i}a"), g.attr(f"sf_s{i}b")
-        ax_, ay_ = g.dot(A, ax[0]) * mmpu, g.dot(A, ax[1]) * mmpu
-        bx_, by_ = g.dot(B, ax[0]) * mmpu, g.dot(B, ax[1]) * mmpu
+        ax_, ay_ = g.dot(A, ax[0]), g.dot(A, ax[1])
+        bx_, by_ = g.dot(B, ax[0]), g.dot(B, ax[1])
         dx, dy = bx_ - ax_, by_ - ay_
-        t = g.mn(g.mx(((x - ax_) * dx + (y - ay_) * dy) / g.mx(dx * dx + dy * dy, 1e-12), 0.0), 1.0)
-        ex, ey = x - (ax_ + t * dx), y - (ay_ + t * dy)
-        az = g.dot(A, ax[2]) * mmpu
+        t = g.mn(g.mx(((xu - ax_) * dx + (yu - ay_) * dy) / g.mx(dx * dx + dy * dy, 1e-12), 0.0), 1.0)
+        ex, ey = xu - (ax_ + t * dx), yu - (ay_ + t * dy)
+        az = g.dot(A, ax[2])
         # an outline of another height does not count
-        di = g.sqrt(ex * ex + ey * ey) + (g.abs(az - z_flat) > 0.5 * h) * 1000.0
+        di = g.sqrt(ex * ex + ey * ey) + (g.abs(az - zu_flat) > half_h) * 1e6
         if best is None:
             best, gxb, gyb = di, ex, ey
         else:
             closer = di < best
             best, gxb, gyb = g.sel(closer, best, di), g.sel(closer, gxb, ex), g.sel(closer, gyb, ey)
+    best = best * mmpu
     grad = g.vm("NORMALIZE", g.vec(gxb, gyb))
-    hit = (g.attr("sf_flat", "Fac") > 0.5) * (best < 999.0)  # no outline at this height: slope
+    hit = (flat_v > 0.5) * (best < 999.0)  # no outline at this height: slope
     tread_w = h * a / g.sqrt(r)
     d = g.sel(hit, tau * tread_w, g.mn(best, CLAMP))
     # direction of increasing d (inward); on slopes that is up/into the slope

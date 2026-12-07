@@ -7,8 +7,8 @@ material. Works in world space: bed = world Z 0, build direction = world +Z.
 """
 import bpy
 
-from .nodes import (CONVEX_MIN, FLAT_NZ, MAX_LEVEL, NCAND, PHONG_ATTRS, SPLIT_MM, ZSEP, layout,
-                    scale_driver)
+from .nodes import (AUTO_CODE, AUTO_MM_ABOVE, CONVEX_MIN, FLAT_ATTR, FLAT_NZ, MAX_LEVEL, NCAND,
+                    PHONG_ATTRS, SPLIT_MM, UNITS, ZSEP, layout)
 
 MODIFIER_GROUP = "SliceField"
 
@@ -28,6 +28,7 @@ def modifier_group(material):
     ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
     mat_in = ng.interface.new_socket("Material", in_out="INPUT", socket_type="NodeSocketMaterial")
     mat_in.default_value = material
+    ng.interface.new_socket("Model Units", in_out="INPUT", socket_type="NodeSocketMenu")
     ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     N, L = ng.nodes, ng.links
 
@@ -110,9 +111,31 @@ def modifier_group(material):
         geo = transform(geo, rotation=inv.outputs[0])
         return transform(geo, scale=vmath("DIVIDE", (1.0, 1.0, 1.0), scl))
 
-    sv = node("ShaderNodeValue", label="Scene unit scale (driver)", name="Unit Scale")
-    scale_driver(sv.outputs[0])
-    split = math_("DIVIDE", SPLIT_MM * 1e-3, sv.outputs[0])  # SPLIT_MM in scene units
+    # Model Units, as far as it is known without the scene (a driver here would re-run the
+    # modifier every frame): mm per unit for a fixed unit, 0 for Scene Units, and for Auto
+    # AUTO_CODE on a part larger than AUTO_MM_ABOVE units, else 0. The shader resolves 0 and
+    # AUTO_CODE with the scene's unit scale (nodes.FLAT_ATTR).
+    bb = node("GeometryNodeBoundBox")
+    feed(bb.inputs[0], W)
+    ext = node("ShaderNodeSeparateXYZ")
+    L.new(vmath("SUBTRACT", bb.outputs["Max"], bb.outputs["Min"]), ext.inputs[0])
+    size = math_("MAXIMUM", math_("MAXIMUM", ext.outputs[0], ext.outputs[1]), ext.outputs[2])
+    big = math_("GREATER_THAN", size, AUTO_MM_ABOVE)
+    menu = node("GeometryNodeMenuSwitch", data_type="FLOAT")
+    menu.enum_items.clear()
+    for name, mm in UNITS:
+        menu.enum_items.new(name)
+        feed(_in(menu, name), math_("MULTIPLY", big, AUTO_CODE) if name == "Auto" else mm or 0.0)
+    L.new(gi.outputs["Model Units"], menu.inputs["Menu"])
+    ng.interface.items_tree["Model Units"].default_value = "Auto"
+    units = menu.outputs[0]
+    # Split size: exact for a fixed unit; otherwise a part larger than AUTO_MM_ABOVE units is
+    # taken as mm and a smaller one as metres.
+    fixed = math_("MULTIPLY", math_("GREATER_THAN", units, 0.0), math_("LESS_THAN", units, AUTO_CODE * 0.5))
+    guess = math_("ADD", big, math_("MULTIPLY", math_("SUBTRACT", 1.0, big), 1000.0))
+    mm_split = math_("ADD", math_("MULTIPLY", fixed, units),
+                     math_("MULTIPLY", math_("SUBTRACT", 1.0, fixed), guess))
+    split = math_("DIVIDE", SPLIT_MM, mm_split)  # SPLIT_MM in scene units
 
     nz = node("ShaderNodeSeparateXYZ")
     L.new(node("GeometryNodeInputNormal").outputs[0], nz.inputs[0])
@@ -184,13 +207,11 @@ def modifier_group(material):
         for end, sock in (("a", "Position 1"), ("b", "Position 2")):
             v = sample_index(O, "FLOAT_VECTOR", "EDGE", ev.outputs[sock], sn.outputs[0])
             out = store(out, f"sf_s{i}{end}", "FLOAT_VECTOR", "FACE", v)
-    out = store(out, "sf_flat", "FLOAT", "FACE", 1.0)
+    out = store(out, FLAT_ATTR, "FLOAT", "FACE", math_("ADD", units, 1.0))
 
     j2 = node("GeometryNodeJoinGeometry")
     L.new(out, j2.inputs[0])
-    L.new(R, j2.inputs[0])
-    bb = node("GeometryNodeBoundBox")
-    feed(bb.inputs[0], W)
+    L.new(store(R, FLAT_ATTR, "FLOAT", "FACE", math_("MULTIPLY", units, -1.0)), j2.inputs[0])
     mid = node("ShaderNodeVectorMath", operation="SCALE")
     feed(mid.inputs[0], vmath("ADD", bb.outputs["Min"], bb.outputs["Max"]))
     mid.inputs["Scale"].default_value = 0.5

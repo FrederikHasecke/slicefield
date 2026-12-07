@@ -16,10 +16,22 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    in multiples of 0.05 mm sit ≥0.1 layer from any boundary, which avoids layer-parity
    flicker on flat CAD faces.
 2. **Frame and units.** Everything is in world space: the bed is world Z = 0, the build
-   direction world +Z, so a part prints the way it stands in the scene. Millimetres come from
-   the active scene's unit scale through a driver on a Value node, in the look group and in the
-   modifier: a Context Property variable (*Active Scene*) in an *Averaged Value* driver, so no
-   Python runs and the driver still works after the asset is appended into another file.
+   direction world +Z, so a part prints the way it stands in the scene. Millimetres per unit
+   come from the modifier's *Model Units* menu: a fixed unit, the scene's unit scale, or
+   *Auto* (default), which takes the scene's unit scale unless it is still 1.0 and the part is
+   larger than 1 unit; then the mesh is in mm (a default STL import, which would otherwise be
+   a 60 m boat). The scene's unit scale comes from a driver on a Value node in the look group:
+   a Context Property variable (*Active Scene*) in an *Averaged Value* driver, so no Python
+   runs and the driver still works after the asset is appended into another file. The
+   modifier has no driver, since one would re-run it every frame. It stores what it knows
+   without the scene in `sf_flat` (`1 + m` on flat faces, `−m` elsewhere, as EEVEE allows the
+   material no further mesh attribute): `m` = mm per unit for a fixed unit, 0 for Scene Units,
+   10⁶ for Auto on a part larger than 1 unit, 0 for a smaller one. The look group resolves 0
+   and 10⁶ with its driver; an older modifier's 1/0 in `sf_flat` reads as 0. For the flat-face
+   split size, a modifier without a fixed unit takes a part larger than 1 unit as mm and a
+   smaller one as metres. The segment search runs in scene units and converts only the
+   nearest distance, so the per-object value costs few nodes (Cycles, plate macro, 320×240,
+   32 spp: 3.23–3.28 s before, 3.31 s after).
 3. **Outlines of flat tops come from the modifier.** A tread needs the distance to its layer's
    outline (perimeter bands vs infill). On a flat face (`|n_z| > 0.99999`) that outline is the
    face's own convex edges: the modifier takes the edges of flat faces that turn convex by more
