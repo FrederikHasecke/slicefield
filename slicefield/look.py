@@ -65,10 +65,10 @@ def look_group():
     in_mm = g.m("COMPARE", S(g, sv.outputs[0], 0), 1.0, 1e-6) * (size > AUTO_MM_ABOVE)
     auto_mm = g.sel(in_mm, scene_mm, 1.0)
     mmpu = g.sel(stored > 0.0, scene_mm, g.sel(stored > AUTO_CODE * 0.5, stored, auto_mm))
-    bed = g.vec(0.0, 0.0, g.dot(C, ax[2]))
+    bed_pos = g.vec(0.0, 0.0, g.dot(C, ax[2]))
 
     def to_print(v):
-        return g.vm("MULTIPLY", g.vm("SUBTRACT", v, bed), K)
+        return g.vm("MULTIPLY", g.vm("SUBTRACT", v, bed_pos), K)
 
     def normal_to_print(n):
         return g.vm("NORMALIZE", g.vm("DIVIDE", n, K))
