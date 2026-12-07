@@ -132,8 +132,9 @@ areas come out darker.
 
 ![The 3DBenchy in PLA: the SliceField material in Blender Cycles, and its baked .glb in three.js, product view and macro](docs/images/export_threejs.jpg)
 
-Filaments with filler and metallic pigment carry over; translucent ones do not: three.js
-transmission shows the backdrop through a thin surface, Cycles refracts through solid plastic.
+Filaments with filler and metallic pigment carry over; translucent ones do not: three.js only
+refracts what is behind the part, so against a plain backdrop a clear filament shows as a flat
+tint and in front of a scene it reads as clear. Cycles also scatters light inside the plastic.
 
 ![Silk PLA, Wood Fill, Carbon Fibre and Translucent PETG in Cycles (top) and baked in three.js (bottom)](docs/images/export_filaments.jpg)
 
