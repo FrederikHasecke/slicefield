@@ -5,7 +5,8 @@
 #   tools/check.sh run CMD...       any other heavy job (a render, ...) under the same cap
 #
 #   fast   tests/test_library.py: build the asset library, append it into a fresh file,
-#          check the stored outline data against an exact slice
+#          check the stored outline data against an exact slice; tests/test_models.py: the
+#          same checks on more shapes
 #   render [ARGS...]  render regression check (tests/render/check_renders.py), Cycles on
 #          the CPU and EEVEE on Mesa's software OpenGL, so it never touches the GPU
 #
@@ -24,6 +25,7 @@ blender_capped() { capped blender -b --threads "$THREADS" "$@"; }
 
 fast() {
     blender_capped --factory-startup --python-exit-code 1 --python tests/test_library.py
+    blender_capped --factory-startup --python-exit-code 1 --python tests/test_models.py
 }
 
 render() {
@@ -42,5 +44,5 @@ case "${1:-fast}" in
         # Blender takes --threads for everything it does, not only the render
         if [ "$(basename "${1:-}")" = blender ]; then set -- "$1" --threads "$THREADS" "${@:2}"; fi
         capped "$@" ;;
-    *) sed -n '2,14p' "$0"; exit 2 ;;
+    *) sed -n '2,15p' "$0"; exit 2 ;;
 esac

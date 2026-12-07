@@ -57,6 +57,9 @@ jobs:
       - name: Library test
         run: blender -b --factory-startup --python-exit-code 1 --python tests/test_library.py
 
+      - name: Models test
+        run: blender -b --factory-startup --python-exit-code 1 --python tests/test_models.py
+
       - name: Validate the extension manifest
         if: matrix.blender == '5.3'  # asset-library extensions need 5.3
         run: blender --command extension validate extension
