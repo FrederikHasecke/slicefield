@@ -10,9 +10,8 @@
       "pull-request-title-pattern": "chore: release ${version}",
       "extra-files": [
         {
-          "type": "toml",
-          "path": "extension/blender_manifest.toml",
-          "jsonpath": "$.version"
+          "type": "generic",
+          "path": "extension/blender_manifest.toml"
         }
       ],
       "changelog-sections": [
