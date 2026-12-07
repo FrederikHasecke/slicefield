@@ -25,9 +25,12 @@ tools/check.sh            # build the library, append it into a fresh file, chec
 tools/check.sh render     # small Cycles + EEVEE renders vs tests/render/ref (CPU only)
 ```
 
-After an intended change to the look, `tools/check.sh render --update` rewrites the references
-(on Blender 5.2, the version CI compares on); commit them with the change. CI runs everything on
-Blender 4.2, 5.2 and 5.3.
+Renders differ between Blender releases, so the references are per version
+(`tests/render/ref/5.2/` and `5.3/`, both compared in CI). After an intended change to the
+look, `tools/check.sh render --update` rewrites the references of the Blender it runs on: run
+it on 5.2 and on 5.3 (`PATH=path/to/blender-5.2:$PATH tools/check.sh render --update`), look at
+the changed images and commit them with the change. CI runs everything on Blender 4.2, 5.2
+and 5.3.
 
 Build the library, and lay out the remote library as GitHub Pages serves it:
 

@@ -52,8 +52,9 @@
 - Two Blenders are installed locally: 5.3 is `blender` on PATH, 5.2 is in
   `~/blender-5.2.0-linux-x64`. `tools/check.sh` calls `blender`, so run a tier on 5.2
   with that folder first on PATH (`PATH=~/blender-5.2.0-linux-x64:$PATH tools/check.sh
-  render`). The render tier needs 5.2, the only version with references. Check a
-  Blender API change on both and report it as checked on 5.2 and 5.3 only (4.2 is CI's).
+  render`). The render tier has references for 5.2 and 5.3 (`tests/render/ref/<version>/`):
+  run it, and `--update` it, on both. Check a Blender API change on both and report it as
+  checked on 5.2 and 5.3 only (4.2 is CI's).
 - Verify with real Blender and the real asset, not mocks. Never loosen a
   tolerance or assertion, or drop a case, to get a pass.
 
