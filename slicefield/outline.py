@@ -56,12 +56,6 @@ def modifier_group(material):
         feed(n.inputs[1], b)
         return n.outputs["Value" if op in ("DISTANCE", "DOT_PRODUCT", "LENGTH") else "Vector"]
 
-    def neg(v):
-        n = node("ShaderNodeVectorMath", operation="SCALE")
-        feed(n.inputs[0], v)
-        n.inputs["Scale"].default_value = -1.0
-        return n.outputs["Vector"]
-
     def on_domain(domain, dtype, v):
         n = node("GeometryNodeFieldOnDomain", domain=domain, data_type=dtype)
         feed(_in(n, "Value"), v)
@@ -87,32 +81,51 @@ def modifier_group(material):
         feed(_in(n, "Value"), v)
         return n.outputs["Geometry"]
 
-    def transform(geo, translation=None, rotation=None, scale=None):
-        """Transform Geometry by components (4.2 has no matrix mode)."""
-        n = node("GeometryNodeTransform")
+    def transform(geo, matrix):
+        """Move the points by a full matrix (with shear, which location, rotation and scale
+        cannot hold; 4.2's Transform Geometry has no matrix mode)."""
+        tp = node("FunctionNodeTransformPoint")
+        L.new(node("GeometryNodeInputPosition").outputs[0], tp.inputs["Vector"])
+        L.new(matrix, tp.inputs["Transform"])
+        n = node("GeometryNodeSetPosition")
         feed(n.inputs["Geometry"], geo)
-        for name, v in (("Translation", translation), ("Rotation", rotation), ("Scale", scale)):
-            if v is not None:
-                feed(n.inputs[name], v)
+        L.new(tp.outputs[0], n.inputs["Position"])
         return n.outputs[0]
 
     gi = node("NodeGroupInput")
     oi = node("GeometryNodeObjectInfo", transform_space="ORIGINAL")
     L.new(node("GeometryNodeSelfObject").outputs[0], oi.inputs["Object"])
-    loc, rot, scl = oi.outputs["Location"], oi.outputs["Rotation"], oi.outputs["Scale"]
-    W = transform(gi.outputs["Geometry"], loc, rot, scl)  # world space
+    W = transform(gi.outputs["Geometry"], oi.outputs["Transform"])  # world space
 
     def to_object(geo):
-        """Back to object space: undo translation, rotation and scale, in that order."""
-        inv = node("FunctionNodeInvertRotation")
-        L.new(rot, inv.inputs[0])
-        geo = transform(geo, translation=neg(loc))
-        geo = transform(geo, rotation=inv.outputs[0])
-        return transform(geo, scale=vmath("DIVIDE", (1.0, 1.0, 1.0), scl))
+        inv = node("FunctionNodeInvertMatrix")
+        L.new(oi.outputs["Transform"], inv.inputs["Matrix"])
+        return transform(geo, inv.outputs["Matrix"])
 
     sv = node("ShaderNodeValue", label="Scene unit scale (driver)", name="Unit Scale")
     scale_driver(sv.outputs[0])
     split = math_("DIVIDE", SPLIT_MM * 1e-3, sv.outputs[0])  # SPLIT_MM in scene units
+
+    # Weld coincident vertices first (an STL imported without merging), so only the part's own
+    # boundary is open. Open edges are marked sharp before, so the part shades as it did.
+    seams = node("GeometryNodeSetShadeSmooth", domain="EDGE")
+    feed(seams.inputs["Geometry"], W)
+    was_open = math_("LESS_THAN", node("GeometryNodeInputMeshEdgeNeighbors").outputs["Face Count"], 1.5)
+    feed(seams.inputs["Selection"], was_open)
+    seams.inputs["Shade Smooth"].default_value = False
+    weld = node("GeometryNodeMergeByDistance")
+    feed(weld.inputs["Geometry"], seams.outputs[0])
+    feed(weld.inputs["Selection"], math_("GREATER_THAN", on_domain("POINT", "FLOAT", was_open), 0.0))
+    feed(weld.inputs["Distance"], math_("MULTIPLY", split, 1e-5))
+    # Both copy the mesh, even with nothing selected: skip them on a closed part.
+    any_open = node("GeometryNodeAttributeStatistic", data_type="FLOAT", domain="EDGE")
+    feed(any_open.inputs["Geometry"], W)
+    feed(any_open.inputs["Attribute"], was_open)
+    sw = node("GeometryNodeSwitch", input_type="GEOMETRY")
+    feed(_in(sw, "Switch"), math_("GREATER_THAN", any_open.outputs["Max"], 0.5))
+    feed(_in(sw, "False"), W)
+    feed(_in(sw, "True"), weld.outputs[0])
+    W = _out(sw, "Output")
 
     nz = node("ShaderNodeSeparateXYZ")
     L.new(node("GeometryNodeInputNormal").outputs[0], nz.inputs[0])

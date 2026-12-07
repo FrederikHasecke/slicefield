@@ -35,14 +35,14 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    slice of a plate with a hole and a boss, perimeter and infill fall on the same side on 99.9 %
    of the flat area (`tests/test_library.py`). On other parts (`tests/test_models.py`) the
    four segments miss the nearest outline edge on more of the long thin triangles of an n-gon
-   cap: 97.6 % on a hemisphere's 48-gon bottom, 99.6-99.9 % on cylinder and cone caps and
-   ramp tops. Below a flat top that meets a slope a slicer cuts the slope at the layer's
-   mid-plane, so its outline lies `(z − plane) / tan(slope)` further out than the face's edge
-   (98.1-98.9 % agreement on 10° and 45° ramps). Two inputs break the outline: unwelded
-   triangles (every edge is open, so every edge of a flat face is outline; the modifier welds
-   them only at the end, which also smooths a smooth-shaded soup across its former facets) and
-   a world matrix with shear (a turned child under a non-uniformly scaled parent), which Object
-   Info's location, rotation and scale cannot hold.
+   cap: 99.6-99.9 % on cylinder and cone caps and ramp tops. Below a flat top that meets a
+   slope a slicer cuts the slope at the layer's mid-plane, so its outline lies
+   `(z − plane) / tan(slope)` further out than the face's edge (98.1-98.9 % agreement on 10°
+   and 45° ramps). Zero-height faces between a flat face and its side hide the convex rim
+   (97.6 % on a hemisphere bisected along an edge ring). The world matrix is applied whole, so
+   a sheared one (a turned child under a non-uniformly scaled parent) keeps the outline.
+   Unwelded triangles (an STL imported without merging) leave every edge open, so a part with
+   open edges is welded first; its open edges are marked sharp before, so it shades as before.
 4. **Slopes use the slope.** Off flat faces the tread is a band between two risers, `h·a/√r`
    wide, and the distance to its outline is `τ·h·a/√r` (τ: position across the band). This is
    exact on a straight slope; on near-flat curved tops, where the band is wide and the slope
