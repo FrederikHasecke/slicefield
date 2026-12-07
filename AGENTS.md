@@ -110,7 +110,8 @@
   `perf` = patch, `type!:` or a `BREAKING CHANGE:` footer = major (also below 1.0). `docs`, `test`, `refactor`, `build`, `ci`, `chore`
   and `style` do not release. Any other subject is never released; CI rejects it on PRs.
 - Releases: release-please keeps a `chore: release X.Y.Z` PR open on `main` (version bump
-  in `extension/blender_manifest.toml` and `CHANGELOG.md`). Merging it creates the `vX.Y.Z`
-  tag and release and starts the build that attaches the library and extension zips and
-  publishes the remote library on GitHub Pages. Never bump the version or tag by hand.
+  and the versioned `remote_url` in `extension/blender_manifest.toml`, and `CHANGELOG.md`).
+  Merging it creates the `vX.Y.Z` tag and release and starts the build that attaches the
+  library and extension zips and publishes the remote library on GitHub Pages
+  (`library/vX.Y.Z/`, unchanged for good). Never bump the version or tag by hand.
   Merge the release PR only on request.

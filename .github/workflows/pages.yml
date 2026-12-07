@@ -1,0 +1,101 @@
+name: Pages
+
+# The remote asset library on GitHub Pages, rebuilt from the library zips of all releases:
+# library/vX.Y.Z/ for each (the remote_url of that version's extension, never changed) and
+# the latest at library/ (Blender 5.2 users add it by hand). A deploy replaces the whole
+# site, so every version comes from its release each time. CI calls this after a release;
+# run it by hand to redeploy, or to serve an older version at library/:
+#   gh workflow run pages.yml --ref main -f latest=X.Y.Z
+# Needs Settings > Pages > Source: GitHub Actions on the repository.
+
+on:
+  workflow_call:
+    inputs:
+      latest:
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      latest:
+        description: "Version served at library/ (empty: the newest release)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy the remote library
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}library/
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Blender libraries
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -q
+          sudo apt-get -o Acquire::Retries=3 install -yq libxi6 libxxf86vm1 libxfixes3 \
+            libxrender1 libxkbcommon0 libgl1 libegl1 libsm6
+
+      - name: Blender 5.3
+        uses: ./.github/actions/blender
+        with:
+          series: "5.3"
+
+      - name: Download the library zips of all releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir zips
+          for tag in $(gh release list --limit 1000 --exclude-drafts --json tagName -q '.[].tagName'); do
+            for zip in $(gh release view "$tag" --json assets -q '.assets[].name' \
+                | grep -E '^slicefield-library-[0-9]+\.[0-9]+\.[0-9]+\.zip$' || true); do
+              gh release download "$tag" -p "$zip" -D zips
+            done
+          done
+          ls zips
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then
+            test -f "zips/slicefield-library-${GITHUB_REF_NAME#v}.zip" || {
+              echo "release $GITHUB_REF_NAME has no library zip"; exit 1; }
+          fi
+
+      - name: Lay out the site
+        env:
+          LATEST: ${{ inputs.latest }}
+        run: python3 tools/publish_library.py site site zips/*.zip ${LATEST:+--latest "$LATEST"}
+
+      # A version that is live must stay: installed extensions point at it.
+      - name: Keep every live version
+        run: |
+          if curl -sSfL --retry 3 -o live.json \
+              https://frederikhasecke.github.io/slicefield/library/versions.json; then
+            for v in $(jq -r '.versions[]' live.json); do
+              test -f "site/library/v$v/_asset-library-meta.json" || {
+                echo "library/v$v/ is live but has no release zip: not deploying"; exit 1; }
+            done
+          else
+            echo "::warning::no live versions.json (first versioned deploy, or Pages is down)"
+          fi
+
+      - name: Check the site
+        run: |
+          ~/blender-5.3/blender -b --factory-startup --python-exit-code 1 \
+            --python tools/check_site.py -- site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

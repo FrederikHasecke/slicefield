@@ -102,15 +102,26 @@ jobs:
         with:
           series: "5.3"
 
+      - name: Extension version
+        id: version
+        run: |
+          version=$(sed -nE 's/^version = "([^"]*)".*/\1/p' extension/blender_manifest.toml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # each version's extension points at its own library, unchanged after the release
+          url=$(sed -nE 's/^remote_url = "([^"]*)".*/\1/p' extension/blender_manifest.toml)
+          want="https://frederikhasecke.github.io/slicefield/library/v$version/"
+          test "$url" = "$want" || { echo "remote_url is $url, want $want"; exit 1; }
+
       - name: Check tag matches the extension version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          version=$(sed -nE 's/^version = "(.*)"/\1/p' extension/blender_manifest.toml)
-          test "v$version" = "$GITHUB_REF_NAME" || {
-            echo "tag $GITHUB_REF_NAME does not match extension version $version"; exit 1; }
+          test "v${{ steps.version.outputs.version }}" = "$GITHUB_REF_NAME" || {
+            echo "tag $GITHUB_REF_NAME does not match extension version ${{ steps.version.outputs.version }}"
+            exit 1; }
 
       # Release assets: the packed SliceField.blend (append it, or put it in a local asset
-      # library together with the catalog file) and the asset-library extension zip (5.3+).
+      # library together with the catalog file), the asset-library extension zip (5.3+) and
+      # this version's remote library (slicefield-library-X.Y.Z.zip, what Pages serves).
       - name: Build
         run: |
           ~/blender-4.2/blender -b --factory-startup --python-exit-code 1 \
@@ -119,18 +130,21 @@ jobs:
           cp out/SliceField/SliceField.blend out/SliceField/blender_assets.cats.txt dist/
           ~/blender-5.3/blender --command extension build --source-dir extension --output-dir dist
           ~/blender-5.3/blender --command extension validate dist/slicefield-*.zip
-          python3 tools/publish_library.py out/SliceField site --blender ~/blender-5.3/blender
-          cp library/LICENSE site/library/LICENSE.txt
+          python3 tools/publish_library.py library out/SliceField \
+            "dist/slicefield-library-${{ steps.version.outputs.version }}.zip" \
+            --blender ~/blender-5.3/blender
+
+      # The check the Pages deploy runs, so a broken library fails on the PR, before any tag
+      - name: Check the remote library
+        run: |
+          python3 tools/publish_library.py site out/site dist/slicefield-library-*.zip
+          ~/blender-5.3/blender -b --factory-startup --python-exit-code 1 \
+            --python tools/check_site.py -- out/site
 
       - uses: actions/upload-artifact@v4
         with:
           name: slicefield-release
           path: dist/*
-
-      - uses: actions/upload-pages-artifact@v3
-        if: startsWith(github.ref, 'refs/tags/v')
-        with:
-          path: site
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -138,28 +152,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # release-please creates the release with its notes; a hand-pushed tag has none yet
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
-          else
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             awk -v v="[${GITHUB_REF_NAME#v}]" '/^## \[/ { p = index($0, v) } p' CHANGELOG.md > notes.md
             test -s notes.md || { echo "no CHANGELOG.md section for $GITHUB_REF_NAME"; exit 1; }
-            gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" \
-              --notes-file notes.md
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
           fi
+          # Pages serves library/vX.Y.Z/ from this zip for good: a re-run never replaces it
+          lib=$(basename dist/slicefield-library-*.zip)
+          if gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | grep -qxF "$lib"; then
+            echo "$lib is on the release already: kept"
+            rm "dist/$lib"
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
 
-  # The remote asset library (Blender 5.2+) that the extension points at. Needs Settings >
-  # Pages > Source: GitHub Actions on the repository.
   pages:
     name: Publish the remote library
     if: startsWith(github.ref, 'refs/tags/v')
     needs: library
-    runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}library/
-    steps:
-      - id: deploy
-        uses: actions/deploy-pages@v4
+    uses: ./.github/workflows/pages.yml
