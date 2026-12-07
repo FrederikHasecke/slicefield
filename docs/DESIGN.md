@@ -40,7 +40,11 @@ and saves them as `SliceField.blend`; nothing of that Python runs for users.
    elsewhere, as EEVEE allows the material no further mesh attribute): `m` = mm per unit for a
    fixed unit, 0 for Scene Units, and for Auto 10⁶ plus the part's extent on each axis in
    object units (7 bits each, in quarter octaves). The look group resolves 0 and Auto with its
-   driver and the object's scale on each axis; an older modifier's 1/0 in `sf_flat` reads as 0. The segment search runs in scene units and
+   driver and the object's scale on each axis; an older modifier's 1/0 in `sf_flat` reads as 0.
+   The rounding moves Auto's 1-unit bound by up to 9 %: a part 1 to 1.09 units in size can go
+   either way, depending on how its size splits between mesh and object scale, so applying
+   the scale can switch it between mm and metres. Accepted: such a part is a 1 mm or a 1 m
+   part, neither of them a print in an untouched scene. The segment search runs in scene units and
    converts only the nearest distance, so the per-object value costs few nodes.
 3. **Outlines of flat tops come from the modifier.** A tread needs the distance to its layer's
    outline (perimeter bands vs infill). On a flat face (`|n_z| > 0.99999`) that outline is the
