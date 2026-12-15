@@ -1,6 +1,6 @@
 """The README video: from a plain mesh to a printed 3DBenchy, then every filament material swapped
 in. Composes the frames of tools/benchy_demo.py (shots clay, reveal, materials, macro) with
-Blender-style panels and captions, then encodes (needs Pillow, and ffmpeg with libsvtav1):
+Blender-style panels and captions, then encodes (needs numpy, Pillow, and ffmpeg with libsvtav1):
 
     python3 tools/benchy_video.py [--dir out/benchy_video] [--fps 24] [--crf 20]
 
@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+from lettering import Print, filament, layers  # noqa: E402
 from slicefield.nodes import CLOSED, FILAMENT_PRESETS, PANELS, SETTINGS, UNITS  # noqa: E402
 
 argv = sys.argv[1:]
@@ -60,9 +61,8 @@ def font(size, bold=False):
 
 
 # Blender dark theme
-BG, HEAD, FIELD, BTN, TXT, DIM, ACC, ORANGE = ((48, 48, 48), (61, 61, 61), (84, 84, 84), (90, 90, 90),
-                                               (230, 230, 230), (160, 160, 160), (71, 114, 179),
-                                               (232, 125, 13))
+BG, HEAD, FIELD, TXT, DIM, ACC = ((48, 48, 48), (61, 61, 61), (84, 84, 84), (230, 230, 230),
+                                  (160, 160, 160), (71, 114, 179))
 S = 2  # cards are drawn at 2x and scaled down for smooth edges
 _thumbs = {}
 
@@ -209,7 +209,7 @@ def settings_card(material, vals, opened=()):
     box = c.prop("Material", material, "dropdown", icon=f"SliceField {material.replace('SliceField ', '')}")
     c.prop("Model Units", UNITS[0][0], "dropdown")
     top = c.done()
-    c = Card(f"Properties  ›  Material  ›  {material}", rows=20)
+    c = Card(f"Material  ›  {material}", rows=20)
     for panel in PANELS:
         closed = panel in CLOSED and panel not in opened or panel == "Lines" and bool(opened)
         c.header(panel, closed)
@@ -260,16 +260,32 @@ CARD_SCALE = 1.2
 CARD_X, CARD_Y = 70, 36  # from the right and top edge
 
 
-def caption(im, step, title, sub):
+BEAD = 4.5  # pixels per line width in every printed letter and step mark
+X0, TITLE_Y = 80, 898
+MESH = "Matte PLA"  # stands in for the unprinted mesh
+PRINT_N = 20  # frames to print a title
+_prints = {}
+
+
+def printed(text, name, **kw):
+    """The text as a print in a filament's colour, as the video shows that filament."""
+    k = (text, name, *kw.items())
+    if k not in _prints:
+        _prints[k] = Print(text, **{"bead": BEAD, **kw}, name=name, color=values(name)["color"])
+    return _prints[k]
+
+
+def caption(im, steps, title, sub, t=1.0, grow=True):
+    """steps: the filament of each step so far. Title and the step's layers are printed up to t,
+    both in the filament that is in the picture."""
     im.alpha_composite(GRAD, (0, H - GRAD.size[1]))
-    d = ImageDraw.Draw(im)
-    x = 80
-    if step:
-        d.ellipse([x, H - 168, x + 64, H - 104], fill=ORANGE)
-        d.text((x + 32, H - 136), str(step), font=font(36, True), fill=(255, 255, 255), anchor="mm")
-        x += 88
-    d.text((x, H - 138), title, font=font(54, True), fill=(255, 255, 255), anchor="lm")
-    d.text((x, H - 80), sub, font=font(30), fill=(215, 215, 215), anchor="lm")
+    t = min(1.0, t)
+    mark = layers([filament(n, values(n)["color"]) for n in steps], bead=BEAD, t=t if grow else 1.0)
+    im.alpha_composite(mark, (X0 - 10, TITLE_Y - 10))
+    x = X0 + mark.size[0] + 6
+    p = printed(title, steps[-1])
+    im.alpha_composite(p.draw(t), (x - p.pad, TITLE_Y - p.pad))
+    ImageDraw.Draw(im).text((x, 1026), sub, font=font(30), fill=(225, 225, 225), anchor="lm")
 
 
 def paste_card(im, card, a, at=None):
@@ -313,17 +329,17 @@ def nframes(shot):
     return len(glob.glob(os.path.join(DIR, "frames", shot, "*.png")))
 
 
-def text_card(lines_big, lines_small, bg):
-    im = Image.alpha_composite(bg, Image.new("RGBA", bg.size, (0, 0, 0, 175)))
+def text_card(prints, lines, bg, dim=150):
+    """Printed lines (Print, part laid down) over a darkened picture, plain text below."""
+    im = Image.alpha_composite(bg, Image.new("RGBA", bg.size, (0, 0, 0, dim)))
     d = ImageDraw.Draw(im)
-    y = H // 2 - 60 * len(lines_big)
-    for t in lines_big:
-        d.text((W // 2, y), t, font=font(84, True), fill=(255, 255, 255), anchor="mm")
-        y += 100
-    y += 20
-    for t in lines_small:
-        d.text((W // 2, y), t, font=font(34), fill=(215, 215, 215), anchor="mm")
-        y += 52
+    y = (H - sum(p.cap + 44 for p, _ in prints) - 50 * len(lines)) // 2
+    for p, t in prints:
+        im.alpha_composite(p.draw(t), (X0 - p.pad, y - p.pad))
+        y += p.cap + 44
+    for line in lines:
+        d.text((X0, y + 25), line, font=font(34), fill=(225, 225, 225), anchor="lm")
+        y += 50
     return im
 
 
@@ -345,7 +361,7 @@ def build():
 
     # Title over the plain mesh
     first = load("clay", 0)
-    title = text_card(["From any mesh", "to 3D printed"],
+    title = text_card([(printed("FROM ANY MESH", MESH, bead=7), 1), (printed("TO 3D PRINTED", "PLA", bead=7), 1)],
                       ["SliceField for Blender: drop one asset, pick a filament"], first)
     total = int(FPS * 2.5)
     for i in range(total):
@@ -353,7 +369,8 @@ def build():
     # 1 The mesh as imported
     for i in range(clay):
         im = load("clay", i)
-        caption(im, 1, "Start with any mesh", "Its own +Z is the build direction, its lowest point sits on the bed")
+        caption(im, [MESH], "ANY MESH", "Its own +Z is the build direction, its lowest point sits on the bed",
+                (i + 1) / PRINT_N)
         paste_card(im, mesh_card(), fade(i, clay))
         emit(im)
     # 2 Drop the asset: pick it in the Asset Browser, drag it onto the boat, the layers print up
@@ -374,13 +391,15 @@ def build():
                 g.putalpha(g.split()[3].point(lambda v: int(v * 0.85)))
                 im.alpha_composite(g, (int(bx - 48), int(by - 48)))
             cursor(im, int(bx), int(by))
-            caption(im, 2, "Drop SliceField on it", "Asset Browser: drag the SliceField modifier onto the object")
+            caption(im, [MESH, "PLA"], "DROP SLICEFIELD", "Asset Browser: drag the SliceField modifier onto the object",
+                    (i + 1) / PRINT_N)
         else:
             j = min(i - pre, reveal - 1)
             im = load("reveal", j)
             card, _ = settings_card("SliceField PLA", values("PLA"))
             paste_card(im, card, min(1.0, (i - pre + 1) / 8))
-            caption(im, 2, "Drop SliceField on it", "Layer lines, perimeters, infill and seams, all in nodes: nothing to slice or bake")
+            caption(im, [MESH, "PLA"], "DROP SLICEFIELD",
+                    "Layer lines, perimeters, infill and seams, all in nodes: nothing to slice or bake")
         emit(im)
     # 3 Swap the filament: a different material in the modifier's Material field
     for i in range(mats):
@@ -397,22 +416,27 @@ def build():
             ly = o[1] + int(box[3] * CARD_SCALE) + 4
             lx = min(lx, W - int(lst.size[0] * CARD_SCALE) - 20)
             paste_card(im, lst, 1.0, at=(lx, ly))
-        caption(im, 3, f"Swap the filament: {cur}",
-                "Pick another material in the modifier, then set its Color to your filament's")
+        # the next filament's name is printed while the material wipes across the boat
+        caption(im, [MESH, "PLA", b], b.upper(),
+                "Pick another material in the modifier, then set its Color to your filament's",
+                (i + 1) / PRINT_N if i < PRINT_N else t if a != b else 1.0, grow=i < PRINT_N)
         emit(im)
     # 4 Render and get close
     for i in range(mac):
         im = load("macro", i)
-        caption(im, 4, "Render in Cycles or EEVEE",
-                "Beads, layer steps, perimeters and the seam hold up at macro distance")
+        # the red part fills the picture behind the title: print it in the light filament
+        caption(im, [MESH, "PLA", "PLA", MESH], "RENDER",
+                "Cycles or EEVEE: beads, layer steps, perimeters and the seam hold up at macro distance",
+                (i + 1) / PRINT_N)
         emit(im)
     # End
     last = load("macro", mac - 1)
-    end = text_card(["SliceField"], ["Free CC0 asset library for Blender 4.2 and newer",
-                                     "github.com/FrederikHasecke/slicefield",
-                                     "3DBenchy by Creative Tools, CC0 (3dbenchy.com)"], last)
+    name = Print("SLICEFIELD", BEAD, stroke=8)  # the asset's default colour; wide strokes get infill
     for i in range(FPS * 3):
-        emit(Image.blend(last, end, ease(i / 12)))
+        end = text_card([(name, min(1.0, (i + 1) / (FPS * 1.5)))], [
+            "Free CC0 asset library for Blender 4.2 and newer", "github.com/FrederikHasecke/slicefield",
+            "3DBenchy by Creative Tools, CC0 (3dbenchy.com)"], last)
+        emit(Image.blend(last, end, ease(i / 8)))
     return out, n[0]
 
 
