@@ -11,6 +11,7 @@ slicefield-library-X.Y.Z.zip and never replaces it afterwards.
 site: the whole site from release zips (slicefield-library-X.Y.Z.zip). Each goes to
 library/vX.Y.Z/, the remote_url of that version's extension, and stays unchanged there. The
 newest (or --latest) is also copied to library/, the URL Blender 5.2 users add by hand.
+There the newest gets its web page from this checkout, so the page can change between releases.
 library/versions.json lists the versions.
 """
 import glob
@@ -32,6 +33,25 @@ KIND = {"NODETREE": "Geometry Nodes modifier", "MATERIAL": "Filament material"}
 ZIP_NAME = re.compile(r"slicefield-library-(\d+)\.(\d+)\.(\d+)\.zip$")
 
 
+def write_page(lib):
+    """The page a browser shows at the library URL; Blender reads only the listing."""
+    assets = [a for p in sorted(glob.glob(os.path.join(lib, "_v1", "assets-*.json")))
+              for a in json.load(open(p))["assets"]]
+    assets.sort(key=lambda a: (a["id_type"] != "NODETREE", a["name"]))
+    items = "\n".join(
+        f'    <li><img src="{html.escape(a["thumbnail"]["url"])}" alt="" loading="lazy" width="256" height="256">'
+        f'<div><strong>{html.escape(a["name"].removeprefix("SliceField "))}</strong>'
+        f'<span>{KIND.get(a["id_type"], a["id_type"].title())}</span></div></li>'
+        for a in assets)
+    page = string.Template(open(os.path.join(HERE, "library_page.html")).read())
+    with open(os.path.join(lib, "index.html"), "w") as f:
+        f.write(page.substitute(url=BASE, repo=REPO, assets=items))
+    for image, name in (("bench.jpg", "hero.jpg"), ("social_card.jpg", "card.jpg")):
+        shutil.copy2(os.path.join(HERE, "..", "docs", "images", image), os.path.join(lib, name))
+    for image in glob.glob(os.path.join(HERE, "site", "*.png")):  # tools/identity.py
+        shutil.copy2(image, lib)
+
+
 def library(src, out_zip, blender):
     with tempfile.TemporaryDirectory() as lib:
         for f in ("SliceField.blend", "blender_assets.cats.txt"):
@@ -45,22 +65,7 @@ def library(src, out_zip, blender):
         with open(meta_path, "w") as f:
             json.dump(meta, f, indent=2)
 
-        # The page a browser shows at the library URL; Blender reads only the listing.
-        assets = [a for p in sorted(glob.glob(os.path.join(lib, "_v1", "assets-*.json")))
-                  for a in json.load(open(p))["assets"]]
-        assets.sort(key=lambda a: (a["id_type"] != "NODETREE", a["name"]))
-        items = "\n".join(
-            f'    <li><img src="{html.escape(a["thumbnail"]["url"])}" alt="" loading="lazy" width="256" height="256">'
-            f'<div><strong>{html.escape(a["name"].removeprefix("SliceField "))}</strong>'
-            f'<span>{KIND.get(a["id_type"], a["id_type"].title())}</span></div></li>'
-            for a in assets)
-        page = string.Template(open(os.path.join(HERE, "library_page.html")).read())
-        with open(os.path.join(lib, "index.html"), "w") as f:
-            f.write(page.substitute(url=BASE, repo=REPO, assets=items))
-        for image, name in (("bench.jpg", "hero.jpg"), ("social_card.jpg", "card.jpg")):
-            shutil.copy2(os.path.join(HERE, "..", "docs", "images", image), os.path.join(lib, name))
-        for image in glob.glob(os.path.join(HERE, "site", "*.png")):  # tools/identity.py
-            shutil.copy2(image, lib)
+        write_page(lib)
         shutil.copy2(os.path.join(HERE, "..", "library", "LICENSE"), os.path.join(lib, "LICENSE.txt"))
 
         os.makedirs(os.path.dirname(os.path.abspath(out_zip)), exist_ok=True)
@@ -95,6 +100,8 @@ def site(out, zips, latest):
         with zipfile.ZipFile(path) as z:
             z.extractall(os.path.join(lib, "v" + name))
     shutil.copytree(os.path.join(lib, "v" + names[pick]), lib, dirs_exist_ok=True)
+    if pick == max(versions):  # an older version keeps the page that describes it
+        write_page(lib)
     with open(os.path.join(lib, "versions.json"), "w") as f:
         json.dump({"latest": names[pick], "versions": [names[v] for v in sorted(versions)]}, f,
                   indent=2)
