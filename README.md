@@ -11,7 +11,7 @@ perimeters and infill on flat tops, seams and bead relief. It is all nodes: no a
 install, no Python, nothing to bake, and a file that uses it renders anywhere, render farms
 included.
 
-![From a plain mesh to a printed 3DBenchy: drop SliceField on it, then swap filament materials in the modifier](docs/images/slicefield_video.avif)
+![From a plain mesh to a printed 3DBenchy: drop SliceField on it, with no units to set, then swap filament materials in the modifier](docs/images/slicefield_video.avif)
 
 ## Get it
 

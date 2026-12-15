@@ -119,7 +119,10 @@ tools/check.sh run blender -b --factory-startup --python tools/benchy_demo.py --
 
 The README video uses the clay, reveal, materials and macro shots. Render each on the GPU at
 1920 px (an interrupted shot resumes), then compose the panels and captions and encode the mp4
-and the README's animated AVIF into `out/benchy_video/` (needs Pillow, and ffmpeg with libsvtav1):
+and the README's animated AVIF into `out/benchy_video/` (needs numpy, Pillow, and ffmpeg with
+libsvtav1).
+The titles are printed, not typeset: `tools/lettering.py` lays capitals and digits down as
+toolpaths in the colour of the filament on screen, and a dome gains one filament band per step:
 
 ```bash
 for shot in clay reveal materials macro; do
