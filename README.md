@@ -63,16 +63,16 @@ The previews and the video use the 3DBenchy by Daniel Norée and Paulo Kiefe of 
 ## Gallery
 
 <p>
-  <img src="docs/images/hero_plate.jpg" width="49%" alt="Parts on a plate: dome, cone, cylinder, stepped pyramid, two ramps">
-  <img src="docs/images/hero_vases.jpg" width="49%" alt="Silk PLA and Translucent PETG vases, backlit">
+  <img src="docs/images/bench.jpg" width="49%" alt="Printed parts in use on a workbench: planter, herringbone planetary gear, bowl of screws, shelf bracket">
+  <img src="docs/images/evening.jpg" width="49%" alt="A lit Translucent PETG lampshade, Silk PLA chess pieces and a model car wheel with a TPU tyre">
 </p>
 
-Up close: steps on a dome, a cone and a 45° ramp, wide treads on a 10° ramp, flat tops with
-perimeters and infill.
+Up close: perimeters that trace every gear tooth, steps that widen towards the top of a ball,
+infill on flat tops and the filler of Carbon Fibre and Wood Fill.
 
-![Macros: dome, cone, steep ramp, shallow ramp, flat top, stepped pyramid](docs/images/details.jpg)
+![Close-ups: gear teeth, a pawn's ball head, a rook's battlements, a tyre, a bracket, a ribbed bowl](docs/images/details.jpg)
 
-Filament materials, with the Carbon Fibre and Wood Fill filler at macro distance:
+Filament materials, each on a part it suits:
 
 ![Filament materials: PLA, Silk PLA, Translucent PETG, TPU, Carbon Fibre, Wood Fill](docs/images/filaments.jpg)
 

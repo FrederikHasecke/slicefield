@@ -5,22 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SliceField: realistic 3D-print look for Blender</title>
 <meta name="description" content="A free Blender remote asset library: a Geometry Nodes modifier and filament materials that make any mesh look FDM 3D printed. CC0.">
+<link rel="icon" type="image/png" href="icon.png">
+<meta property="og:title" content="SliceField">
+<meta property="og:description" content="Make any Blender mesh look 3D printed. Free, CC0.">
+<meta property="og:image" content="${url}card.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   :root {
     --bg: #f6f5f2; --fg: #1d1d1f; --muted: #5f5f66; --card: #ffffff; --line: #e2e0da;
-    --accent: #e87d0d; --code: #efede8;
+    --accent: #1554d1; --code: #efede8;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #161618; --fg: #ececef; --muted: #a0a0a8; --card: #212124; --line: #333338;
-            --accent: #f5933a; --code: #2a2a2e; }
+            --accent: #8ab0ff; --code: #2a2a2e; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.55;
          font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 64rem; margin: 0 auto; padding: 2.5rem 1.25rem 3rem; }
   a { color: var(--accent); }
-  h1 { font-size: clamp(2rem, 5vw, 2.8rem); line-height: 1.1; margin: 0 0 .5rem; letter-spacing: -.02em; }
+  h1 { margin: 0 0 1.25rem; line-height: 0; }
+  h1 img { width: min(100%, 33rem); height: auto; }
   h2 { font-size: 1.35rem; margin: 3rem 0 1rem; }
   h3 { font-size: 1rem; margin: 0 0 .4rem; }
   .lead { font-size: 1.15rem; color: var(--muted); max-width: 44rem; margin: 0 0 1.75rem; }
@@ -43,8 +49,10 @@
   .assets div { padding: .55rem .75rem .7rem; }
   .assets strong { display: block; font-size: .9rem; }
   .assets span { font-size: .78rem; color: var(--muted); }
-  .steps { padding-left: 1.2rem; color: var(--muted); }
-  .steps li { margin: .3rem 0; }
+  .steps { list-style: none; padding: 0; margin: 0 0 1.5rem; color: var(--muted); }
+  .steps li { display: grid; grid-template-columns: 5.5rem 1fr; gap: 1.1rem; align-items: center; margin: .9rem 0; }
+  .steps img { width: 100%; height: auto; }
+  .steps p { margin: 0; max-width: 44rem; }
   .steps b { color: var(--fg); font-weight: 600; }
   footer { border-top: 1px solid var(--line); margin-top: 3rem; padding-top: 1.25rem;
            font-size: .85rem; color: var(--muted); }
@@ -53,12 +61,12 @@
 </head>
 <body>
 <main>
-  <h1>SliceField</h1>
+  <h1><img src="wordmark.png" width="1237" height="180" alt="SliceField"></h1>
   <p class="lead">Make any Blender mesh look 3D printed. One Geometry Nodes modifier and a set of
   filament materials add layer lines, perimeters, infill, seams and bead relief. Everything is
   nodes: no add-on, no Python, nothing to bake.</p>
-  <img class="hero" src="hero.jpg" width="1664" height="936"
-       alt="3DBenchy in PLA under studio light, with SliceField">
+  <img class="hero" src="hero.jpg" width="1800" height="1116"
+       alt="Printed parts in use on a workbench: a planter, a herringbone planetary gear, a bowl of screws and a shelf bracket, all rendered with SliceField">
 
   <h2>Get it</h2>
   <div class="install">
@@ -91,19 +99,23 @@ $assets
 
   <h2>Quick start</h2>
   <ol class="steps">
-    <li><b>Place</b> the model on the bed: world Z = 0 is the bed, +Z the build direction.</li>
-    <li><b>Set the units</b> so it has its real size (Unit Scale 0.001, Length Millimeters for an STL in mm).</li>
-    <li><b>Drag <i>SliceField</i></b> from the Asset Browser onto the object.</li>
-    <li><b>Pick a filament</b> in the modifier's <i>Material</i> field and set its colour.</li>
-    <li><b>Render</b> in Cycles or EEVEE.</li>
+    <li><img src="step1.png" alt="Step 1" width="199" height="140"><p><b>Orient</b> the mesh as it prints: the object's own +Z
+    is the build direction, its lowest point sits on the bed.</p></li>
+    <li><img src="step2.png" alt="Step 2" width="199" height="140"><p><b>Drag <i>SliceField</i></b> from the Asset Browser onto
+    the object.</p></li>
+    <li><img src="step3.png" alt="Step 3" width="199" height="140"><p><b>Check the units</b> in the modifier's <i>Model Units</i>.
+    <i>Auto</i> reads an STL imported in mm as mm, with nothing to change in the scene.</p></li>
+    <li><img src="step4.png" alt="Step 4" width="199" height="140"><p><b>Pick a filament</b> in the modifier's <i>Material</i>
+    field and set its colour in <i>Material Properties</i>.</p></li>
+    <li><img src="step5.png" alt="Step 5" width="199" height="140"><p><b>Render</b> in Cycles or EEVEE.</p></li>
   </ol>
   <p><a href="$repo#readme">Documentation, settings and source on GitHub</a></p>
 
   <footer>
     <p>The asset library is <a href="LICENSE.txt">CC0 1.0</a>: use it in any project. The code
     that builds it is GPL-3.0-or-later. <a href="$repo/issues">Report an issue</a>.</p>
-    <p>Preview: the 3DBenchy by Daniel Norée and Paulo Kiefe of Creative Tools, CC0 1.0,
-    from <a href="https://www.3dbenchy.com">3dbenchy.com</a>.</p>
+    <p>Tools, plant and light in the picture: CC0 1.0 from
+    <a href="https://polyhaven.com">Poly Haven</a>.</p>
   </footer>
 </main>
 <script>

@@ -205,10 +205,10 @@ class Print:
         return base
 
 
-def layers(colors, total=4, bead=4.5, rows=5, t=1.0):
+def layers(colors, total=4, bead=4.5, rows=5, t=1.0, outline=(1, .4)):
     """The step mark: a dome in print, `rows` layers per step and a filament change between steps.
     colors: (linear colour, gloss) per step from the bed up, the last one laid down to t; a thin
-    outline shows the part still to print. Same bead as the letters next to it."""
+    line (outline: grey level, opacity) shows the part still to print. Same bead as the letters next to it."""
     n, pad = total * rows, 10
     height = n * bead
     rad = height * 1.02
@@ -236,12 +236,22 @@ def layers(colors, total=4, bead=4.5, rows=5, t=1.0):
         rgb = rgb * (1 - heat) + HOT * 1.5 * heat
     rgb = srgb(rgb)
     ghost = (done < n) & ~solid & (yy > 0) & (np.abs(np.hypot(xx * 1.5, yy) - rad - bead) < 1.6)
-    rgb[ghost] = 1
-    al = np.where(solid, 1, np.where(ghost, .4, 0))
+    rgb[ghost] = outline[0]
+    al = np.where(solid, 1, np.where(ghost, outline[1], 0))
     f = lambda m: m.reshape(H, SS, W, SS, -1).mean((1, 3))  # noqa: E731
     a = f(al)
     rgb = f(rgb * al[..., None]) / np.maximum(a, 1e-4)
     return Image.fromarray((np.clip(np.concatenate((rgb, a), -1), 0, 1) * 255).round().astype(np.uint8), "RGBA")
+
+
+def strip(color, width, bead=4.5, rows=3):
+    """A few layers of filament side by side: the rule under a picture with a plain caption."""
+    H = round(rows * bead)
+    v = 2 * (((np.arange(H * SS) + .5) / SS / bead) % 1) - 1
+    tilt = np.sign(v) * np.abs(v) ** 1.5 * .95
+    lit = (.78 - .62 * tilt) / np.sqrt(1 + tilt ** 2) * 1.1 * (1 - .45 * np.abs(v) ** 8)
+    row = srgb(np.asarray(color[:3]) * lit[:, None]).reshape(H, SS, 3).mean(1)
+    return Image.fromarray((np.repeat(row[:, None], width, 1) * 255).round().astype(np.uint8), "RGB")
 
 
 if __name__ == "__main__":

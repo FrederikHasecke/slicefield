@@ -77,7 +77,8 @@ scripts.
 ### Credits
 
 3DBenchy, used in the preview images, is public domain (CC0 1.0) by Daniel Norée and Paulo
-Kiefe of Creative Tools (https://www.3dbenchy.com). HDRIs: Blender's own, CC0 from Poly Haven.
+Kiefe of Creative Tools (https://www.3dbenchy.com). HDRIs, tools, plant and surfaces around the
+printed parts: CC0 from Poly Haven (https://polyhaven.com).
 
 Source and issues: https://github.com/FrederikHasecke/slicefield · assets CC0 1.0, code
 GPL-3.0-or-later.
@@ -85,8 +86,8 @@ GPL-3.0-or-later.
 
 ## Images
 
-From `docs/images/`, in this order: `benchy_hero.jpg` (featured, 16:9), `hero_plate.jpg`,
-`hero_vases.jpg`, `filaments.jpg`, `details.jpg`, `own_materials.jpg`.
+From `docs/images/`, in this order: `benchy_hero.jpg` (featured, 16:9), `bench.jpg`,
+`evening.jpg`, `filaments.jpg`, `details.jpg`, `own_materials.jpg`.
 
 ## Upload notes for the reviewer
 

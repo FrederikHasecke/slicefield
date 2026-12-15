@@ -57,8 +57,10 @@ def library(src, out_zip, blender):
         page = string.Template(open(os.path.join(HERE, "library_page.html")).read())
         with open(os.path.join(lib, "index.html"), "w") as f:
             f.write(page.substitute(url=BASE, repo=REPO, assets=items))
-        shutil.copy2(os.path.join(HERE, "..", "docs", "images", "benchy_hero.jpg"),
-                     os.path.join(lib, "hero.jpg"))
+        for image, name in (("bench.jpg", "hero.jpg"), ("social_card.jpg", "card.jpg")):
+            shutil.copy2(os.path.join(HERE, "..", "docs", "images", image), os.path.join(lib, name))
+        for image in glob.glob(os.path.join(HERE, "site", "*.png")):  # tools/identity.py
+            shutil.copy2(image, lib)
         shutil.copy2(os.path.join(HERE, "..", "library", "LICENSE"), os.path.join(lib, "LICENSE.txt"))
 
         os.makedirs(os.path.dirname(os.path.abspath(out_zip)), exist_ok=True)
