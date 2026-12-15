@@ -130,28 +130,22 @@ with Cycles (*Render Properties → Bake*), as for any procedural material.
    modifiers applied.
 
 Layer lines need a few texels per layer: the 3DBenchy unwrapped with Smart UV Project gets
-0.038 mm texels at 4096 px, five per 0.2 mm layer. The three maps bake in 29 to 35 s per
-filament on the GPU, the occlusion map in 19 s.
+0.038 mm texels at 4096 px, five per 0.2 mm layer. The three maps bake in 25 to 27 s per
+filament on the GPU, the occlusion map in 18 s.
 
 The maps carry colour, roughness, relief and occlusion; the light is the viewer's. Below, both
-renderers get the same light: Blender's studio HDRI, its four softboxes as sun lamps
-(directional lights with soft shadows in three.js). three.js has no bounce light, so shadowed
-areas come out darker.
+renderers get the same room as backdrop and light: the
+[Poly Haven Studio](https://polyhaven.com/a/poly_haven_studio) HDRI (CC0), its lamps and windows
+as sun lamps (directional lights with soft shadows in three.js). three.js has no bounce light,
+so colours come out paler than in Cycles, most of all inside the part.
 
 ![The 3DBenchy in PLA: the SliceField material in Blender Cycles, and its baked .glb in three.js, product view and macro](docs/images/export_threejs.jpg)
 
-Filaments with filler and metallic pigment carry over; translucent ones do not: three.js only
-refracts what is behind the part, so against a plain backdrop a clear filament shows as a flat
-tint. Cycles also scatters light inside the plastic.
+Filaments with filler and metallic pigment carry over. Translucent ones look different: three.js
+refracts the room behind the part but not the part's own far walls, so it comes out as tinted
+glass without the depth and sparkle of the Cycles render.
 
 ![Silk PLA, Wood Fill, Carbon Fibre and Translucent PETG in Cycles (top) and baked in three.js (bottom)](docs/images/export_filaments.jpg)
-
-Making the part double-sided or giving it a colour that deepens with depth (glTF volume
-attenuation) only darkens it in three.js, and double-sided adds black patches on the roof. With
-the HDRI behind the part, the studio's curtains and floor show through it, refracted, but
-without the sparkle of the Cycles render.
-
-![Translucent PETG in Cycles and in three.js: as exported, double-sided, with a depth colour of 10 and 4 mm, and with the HDRI behind it](docs/images/export_translucent.jpg)
 
 ## Limits
 
