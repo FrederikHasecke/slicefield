@@ -119,7 +119,7 @@ def setup_render():
 
 
 def mm_scene():
-    """What the user does in Scene Properties > Units: unit scale 0.001, length in mm."""
+    """Scene Properties > Units in mm: unit scale 0.001. SliceField itself does not need it."""
     us = sc.unit_settings
     us.system, us.scale_length, us.length_unit = "METRIC", 0.001, "MILLIMETERS"
 

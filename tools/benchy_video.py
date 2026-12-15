@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from slicefield.nodes import DEFAULTS, FILAMENT_PRESETS  # noqa: E402
+from slicefield.nodes import CLOSED, FILAMENT_PRESETS, PANELS, SETTINGS, UNITS  # noqa: E402
 
 argv = sys.argv[1:]
 arg = lambda k, d: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
@@ -97,19 +97,20 @@ class Card:
         self.y += h * S
         return y
 
-    def header(self, text):
+    def header(self, text, closed=False):
         y = self._row(36)
         self.d.rectangle([0, y - 4 * S, self.w, y + 28 * S], fill=HEAD)
-        self.d.polygon([(16 * S, y + 7 * S), (28 * S, y + 7 * S), (22 * S, y + 16 * S)], fill=DIM)
+        self.d.polygon([(18 * S, y + 6 * S), (27 * S, y + 12 * S), (18 * S, y + 18 * S)] if closed else
+                       [(16 * S, y + 7 * S), (28 * S, y + 7 * S), (22 * S, y + 16 * S)], fill=DIM)
         self.d.text((38 * S, y + 12 * S), text, font=font(16 * S, True), fill=TXT, anchor="lm")
 
-    def prop(self, label, value, kind="field", hot=False, bad=False, icon=None):
+    def prop(self, label, value, kind="field", icon=None):
         """Returns the field's box in card pixels (1x)."""
         y = self._row()
         x0 = int(self.w * 0.40)
         self.d.text((x0 - 12 * S, y + 12 * S), label, font=font(16 * S), fill=DIM, anchor="rm")
         box = [x0, y, self.w - 16 * S, y + 25 * S]
-        self.d.rounded_rectangle(box, radius=5 * S, fill=ACC if hot else FIELD)
+        self.d.rounded_rectangle(box, radius=5 * S, fill=FIELD)
         if kind == "color":
             self.d.rounded_rectangle(box, radius=5 * S, fill=srgb8(value))
         else:
@@ -118,13 +119,12 @@ class Card:
                 ic = thumb(icon, 21 * S)
                 self.im.alpha_composite(ic, (x0 + 3 * S, y + 2 * S))
                 tx += 22 * S
-            tc = (255, 120, 110) if bad else TXT
             if kind == "dropdown":
-                self.d.text((tx, y + 12 * S), value, font=font(16 * S), fill=tc, anchor="lm")
+                self.d.text((tx, y + 12 * S), value, font=font(16 * S), fill=TXT, anchor="lm")
                 self.d.polygon([(box[2] - 22 * S, y + 9 * S), (box[2] - 10 * S, y + 9 * S),
                                 (box[2] - 16 * S, y + 17 * S)], fill=DIM)
             else:
-                self.d.text(((box[0] + box[2]) // 2, y + 12 * S), value, font=font(16 * S), fill=tc, anchor="mm")
+                self.d.text(((box[0] + box[2]) // 2, y + 12 * S), value, font=font(16 * S), fill=TXT, anchor="mm")
         return [v // S for v in box]
 
     def modifier(self, name):
@@ -155,20 +155,17 @@ class Card:
         return im.resize((im.size[0] // S, im.size[1] // S), Image.LANCZOS)
 
 
-def units_card(t):
-    after = t > 0.45
-    c = Card("Scene Properties")
-    c.header("Units")
-    c.prop("Unit System", "Metric", "dropdown")
-    c.prop("Unit Scale", "0.001" if after else "1.000", hot=after and t < 0.6)
-    c.prop("Length", "Millimeters" if after else "Meters", "dropdown", hot=after and t < 0.6)
-    c.space(12)
-    c.header("Item  ›  Dimensions")
-    for ax, v in zip("XYZ", DIMS):
-        c.prop(ax, f"{v:g} mm" if after else f"{v:g} m", bad=not after)
+def mesh_card():
+    """The imported STL in a default scene: nothing to set."""
+    c = Card("Sidebar  ›  Item")
+    c.header("Transform")
+    for ax in "XYZ":
+        c.prop(f"Rotation {ax}", "0°")
     c.space(8)
-    c.note(["An STL in mm at 1 unit = 1 m: a 60 m boat."] if not after else
-           ["1 unit = 1 mm: a 0.2 mm layer is 0.2 mm.", "World Z = 0 is the bed, +Z the build direction."])
+    for ax, v in zip("XYZ", DIMS):
+        c.prop(f"Dimensions {ax}", f"{v:g} m")
+    c.space(8)
+    c.note(["An STL in mm shows as metres in a default scene.", "SliceField reads it as mm: no units to set."])
     return c.done()
 
 
@@ -202,26 +199,31 @@ def asset_card(hot):
     return c.done(), box0
 
 
-def modifier_card(material, vals, color_note=False):
-    """Properties: the SliceField modifier with its Material field, and that material's settings.
-    Returns the card and the Material field's box."""
+def settings_card(material, vals, opened=()):
+    """The SliceField modifier and, below it, that material's settings in their panels (the
+    panels closed by default stay closed unless opened, "Lines" closes when another is open).
+    Returns the two as one image and the Material field's box."""
     c = Card("Properties  ›  Modifiers")
     c.modifier("SliceField")
     c.space(4)
     box = c.prop("Material", material, "dropdown", icon=f"SliceField {material.replace('SliceField ', '')}")
-    c.space(12)
-    c.header(f"Material  ›  {material}")
-    c.prop("Color", vals["color"], "color")
-    c.prop("Roughness", f"{vals['roughness']:.2f}")
-    c.prop("Metallic", f"{vals['metallic']:.2f}")
-    c.prop("Transmission", f"{vals['transmission']:.2f}")
-    c.prop("Particles", f"{vals['grain']:.2f}")
-    c.prop("Fibre Streaks", f"{vals['streak']:.2f}")
-    c.prop("Layer Height", f"{vals['layer_height']:.2f} mm")
-    if color_note:
-        c.space(4)
-        c.note(["Set Color to your filament's."])
-    return c.done(), box
+    c.prop("Model Units", UNITS[0][0], "dropdown")
+    top = c.done()
+    c = Card(f"Properties  ›  Material  ›  {material}", rows=20)
+    for panel in PANELS:
+        closed = panel in CLOSED and panel not in opened or panel == "Lines" and bool(opened)
+        c.header(panel, closed)
+        for key, label, *_, where in SETTINGS:
+            if where == panel and not closed:
+                if key == "color":
+                    c.prop(label, vals[key], "color")
+                else:
+                    c.prop(label, f"{vals[key]:.3f}")
+    low = c.done()
+    both = Image.new("RGBA", (top.size[0], top.size[1] + 10 + low.size[1]), (0, 0, 0, 0))
+    both.paste(top, (0, 0))
+    both.paste(low, (0, top.size[1] + 10))
+    return both, box
 
 
 def material_list(hot):
@@ -254,8 +256,8 @@ def gradient(h=360, alpha=170):
 
 
 GRAD = gradient()
-CARD_SCALE = 1.3
-CARD_X, CARD_Y = 70, 70  # from the right and top edge
+CARD_SCALE = 1.2
+CARD_X, CARD_Y = 70, 36  # from the right and top edge
 
 
 def caption(im, step, title, sub):
@@ -348,11 +350,11 @@ def build():
     total = int(FPS * 2.5)
     for i in range(total):
         emit(Image.blend(title, first, ease((i - (total - 10)) / 10)) if i >= total - 10 else title.copy())
-    # 1 The mesh, at real size on the bed
+    # 1 The mesh as imported
     for i in range(clay):
         im = load("clay", i)
-        caption(im, 1, "Start with any mesh", "On the bed at world Z = 0, at real size: Units, Unit Scale 0.001, Millimeters")
-        paste_card(im, units_card(i / clay), fade(i, clay))
+        caption(im, 1, "Start with any mesh", "Its own +Z is the build direction, its lowest point sits on the bed")
+        paste_card(im, mesh_card(), fade(i, clay))
         emit(im)
     # 2 Drop the asset: pick it in the Asset Browser, drag it onto the boat, the layers print up
     pre = int(FPS * 1.75)
@@ -376,7 +378,7 @@ def build():
         else:
             j = min(i - pre, reveal - 1)
             im = load("reveal", j)
-            card, _ = modifier_card("SliceField PLA", values("PLA"), color_note=True)
+            card, _ = settings_card("SliceField PLA", values("PLA"))
             paste_card(im, card, min(1.0, (i - pre + 1) / 8))
             caption(im, 2, "Drop SliceField on it", "Layer lines, perimeters, infill and seams, all in nodes: nothing to slice or bake")
         emit(im)
@@ -385,7 +387,7 @@ def build():
         a, b, t = sched[i]
         im = load("materials", i)
         cur = b if t >= 0.5 else a
-        card, box = modifier_card(f"SliceField {cur}", values(cur))
+        card, box = settings_card(f"SliceField {cur}", values(cur), opened=("Filler",))
         o = paste_card(im, card, 1.0 if i < mats - 8 else (mats - i) / 8)
         # the list opens a few frames before each wipe, with the next material highlighted
         nxt = next((s[1] for s in sched[i:i + 12] if s[0] != s[1]), None)
@@ -396,7 +398,7 @@ def build():
             lx = min(lx, W - int(lst.size[0] * CARD_SCALE) - 20)
             paste_card(im, lst, 1.0, at=(lx, ly))
         caption(im, 3, f"Swap the filament: {cur}",
-                "Pick another SliceField material in the modifier: a drop-in swap on the same mesh")
+                "Pick another material in the modifier, then set its Color to your filament's")
         emit(im)
     # 4 Render and get close
     for i in range(mac):
