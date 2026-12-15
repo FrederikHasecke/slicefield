@@ -49,7 +49,8 @@ the site for a test by hand: add `http://127.0.0.1:8000/library/v0.0.0/` as a re
 library in Blender 5.2+. Each `.blend` in a remote library must be self-contained (textures
 packed): the build packs all data and the library test checks that nothing external is left.
 A browser opening the library URL gets `tools/library_page.html`, filled with the assets from
-the listing.
+the listing. At `library/` that page comes from the checkout, not the release zip: after a change
+to it or its images, `gh workflow run pages.yml --ref main` puts it online without a release.
 
 The thumbnails are renders: after a change to the look, re-render them on the GPU and commit
 them.
