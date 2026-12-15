@@ -2,12 +2,12 @@
 preset, bake base colour, roughness and a tangent-space normal map with Cycles' own Bake (plus
 one ambient occlusion map), export a .glb with the baked material and two cameras, and render
 the SliceField material and the baked one from those cameras with Cycles. Both renderers get
-the same light: the studio HDRI split into an environment (studio.hdr) and sun lamps
+the same light and backdrop: an HDRI split into an environment (studio.hdr) and sun lamps
 (lights.json). tools/readme_export/web.py then renders the .glb files in three.js and lays out
 the comparison.
 
     tools/check.sh run blender -b --factory-startup --python tools/readme_export/bake.py -- \
-        --stl 3DBenchy.stl [--out out/readme_export] [--size 4096] [--presets PLA,Silk PLA] [--cpu]
+        --stl 3DBenchy.stl --hdri poly_haven_studio_4k.exr [--rotate 270] [--out out/readme_export] [--size 4096] [--presets PLA,Silk PLA] [--cpu]
 
 --cpu is a small check only (with --size 1024 and one preset): the Cycles renders then come out
 at 320x240 and 16 samples. README images render on the GPU.
@@ -34,7 +34,6 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 arg = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d  # noqa: E731
 OUT = os.path.abspath(arg("--out", os.path.join(REPO, "out", "readme_export")))
 SIZE = int(arg("--size", 4096))
-BG = 0.18  # linear grey the camera sees; three.html uses its displayed value
 PRESETS = arg("--presets", "PLA,Silk PLA,Translucent PETG,Wood Fill,Carbon Fibre").split(",")
 COLOR = {"PLA": (0.8, 0.25, 0.05, 1)}  # the other presets keep their own colour
 THICKNESS = 5.0  # mm of glass three.js refracts through (KHR_materials_volume)
@@ -70,21 +69,22 @@ sc.view_settings.view_transform = "AgX"
 
 
 
-def split_hdri(exr, threshold=5.0, min_share=0.01):
-    """The light rig both renderers get: each softbox of the HDRI (a patch brighter than
-    threshold times the unit radiance) becomes a sun lamp with its irradiance, direction and
-    size; the rest, clamped, is the environment (studio.hdr). three.js prefilters an environment
-    map coarsely enough to smear a small, very bright softbox over the sky and casts no shadows
+def split_hdri(exr, rotate=0.0, threshold=5.0, min_share=0.01):
+    """The light rig both renderers get, the HDRI turned by rotate degrees: each lamp or window of
+    it (a patch brighter than threshold times the unit radiance) becomes a sun lamp with its
+    irradiance, direction and size; the rest, clamped, is the environment (studio.hdr). three.js prefilters an environment
+    map coarsely enough to smear a small, very bright lamp over the sky and casts no shadows
     from it; it does from lights. The suns go to lights.json in glTF's axes (Y up)."""
     img = bpy.data.images.load(exr)
     w, h = img.size
     px = np.array(img.pixels[:], np.float32).reshape(h, w, 4)[..., :3]  # row 0 = bottom
+    px = np.roll(px, -round(rotate / 360 * w), 1)
     bpy.data.images.remove(img)
     lum = px.mean(-1)
-    phi = ((np.arange(w) + 0.5) / w - 0.5) * 2 * np.pi  # Blender: u = atan2(y, -x) / 2pi + 0.5
+    phi = ((np.arange(w) + 0.5) / w - 0.5) * 2 * np.pi  # Cycles and three.js: u = 0.5 - atan2(y, x) / 2pi
     th = ((np.arange(h) + 0.5) / h - 0.5) * np.pi
     th, phi = np.meshgrid(th, phi, indexing="ij")
-    d = np.stack([-np.cos(th) * np.cos(phi), np.cos(th) * np.sin(phi), np.sin(th)], -1)
+    d = np.stack([np.cos(th) * np.cos(phi), -np.cos(th) * np.sin(phi), np.sin(th)], -1)
     sa = np.cos(th) * (2 * np.pi / w) * (np.pi / h)  # solid angle per pixel
     hot = lum > threshold
     excess = px * (1 - threshold / np.maximum(lum, threshold))[..., None]  # above the clamp
@@ -110,7 +110,7 @@ def split_hdri(exr, threshold=5.0, min_share=0.01):
         v = Vector((d[ys, xs] * e.mean(-1)[:, None]).sum(0)).normalized()
         irr = e.sum(0)
         angle = 2 * math.sqrt(sa[ys, xs].sum() / math.pi)  # disc of the patch's solid angle
-        sun = bpy.data.objects.new(f"Softbox {len(lights)}", bpy.data.lights.new("Softbox", "SUN"))
+        sun = bpy.data.objects.new(f"Lamp {len(lights)}", bpy.data.lights.new("Lamp", "SUN"))
         sun.data.energy, sun.data.color, sun.data.angle = irr.max(), irr / irr.max(), angle
         sun.rotation_euler = (-v).to_track_quat("-Z", "Y").to_euler()
         sc.collection.objects.link(sun)
@@ -126,10 +126,8 @@ def split_hdri(exr, threshold=5.0, min_share=0.01):
     return path
 
 
-# Blender's studio HDRI, split into environment and suns, lights the part; camera rays see
-# flat grey, as in three.js.
-hdr = split_hdri(os.path.join(bpy.utils.system_resource("DATAFILES", path="studiolights/world"),
-                              "studio.exr"))
+# The HDRI, split into environment and suns, lights the part and is the backdrop.
+hdr = split_hdri(os.path.abspath(arg("--hdri")), float(arg("--rotate", 270)))
 world = bpy.data.worlds.new("Studio")
 sc.world = world
 if world.node_tree is None:
@@ -138,14 +136,9 @@ nt = world.node_tree
 nt.nodes.clear()
 env = nt.nodes.new("ShaderNodeTexEnvironment")
 env.image = bpy.data.images.load(hdr)
-lit, flat = nt.nodes.new("ShaderNodeBackground"), nt.nodes.new("ShaderNodeBackground")
-flat.inputs["Color"].default_value = (BG, BG, BG, 1)
-path, mix = nt.nodes.new("ShaderNodeLightPath"), nt.nodes.new("ShaderNodeMixShader")
+lit = nt.nodes.new("ShaderNodeBackground")
 nt.links.new(env.outputs[0], lit.inputs[0])
-nt.links.new(path.outputs["Is Camera Ray"], mix.inputs[0])
-nt.links.new(lit.outputs[0], mix.inputs[1])
-nt.links.new(flat.outputs[0], mix.inputs[2])
-nt.links.new(mix.outputs[0], nt.nodes.new("ShaderNodeOutputWorld").inputs[0])
+nt.links.new(lit.outputs[0], nt.nodes.new("ShaderNodeOutputWorld").inputs[0])
 
 # The STL in mm on the bed, smooth shaded, unwrapped, with the asset as a user drops it.
 bpy.ops.wm.stl_import(filepath=os.path.abspath(arg("--stl")))
@@ -270,7 +263,7 @@ for preset in PRESETS:
     if bsdf.inputs["Transmission Weight"].default_value > 0:
         gl.inputs["Thickness"].default_value = THICKNESS
 
-    sc.cycles.samples, sc.cycles.use_denoising = 16 if CPU else 128, False
+    sc.cycles.samples, sc.cycles.use_denoising = 16 if CPU else 512, False
     for mat, tag in ((look, "blender"), (pbr, "blender_baked")):
         library.set_input(mod, "Material", mat)
         obj.update_tag()
