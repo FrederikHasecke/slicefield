@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-from lettering import filament, strip  # noqa: E402
+from lettering import FILAMENT_PRESETS, filament, strip  # noqa: E402
 
 argv = sys.argv[1:]
 OUT = os.path.abspath(argv.pop(argv.index("--out") + 1) if "--out" in argv
@@ -79,8 +79,7 @@ def shoot(slug, cam, path, profile):
         chrome.wait()
 
 
-NAMES = {"pla": "PLA", "silk_pla": "Silk PLA", "wood_fill": "Wood Fill", "carbon_fibre": "Carbon Fibre",
-         "translucent_petg": "Translucent PETG"}
+NAMES = {n.lower().replace(" ", "_"): n for n in FILAMENT_PRESETS}  # slugs as in bake.py
 COLOR = {"pla": (0.8, 0.25, 0.05)}  # as in bake.py; the others keep their preset's colour
 FOOT = 58  # room for a caption
 
