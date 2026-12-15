@@ -134,16 +134,29 @@ python3 tools/benchy_video.py
 cp out/benchy_video/slicefield_video.avif docs/images/
 ```
 
-## Rendering the filament gallery
+## Rendering the gallery
 
-`docs/images/filaments.jpg` comes from `tools/readme_filaments.py`: one Suzanne per filament
-material at 1000 px and 384 samples on the GPU, then a Pillow step that lays out the sheet.
-`--only SILK_PLA,TPU` re-renders just those tiles into the same folder.
+`tools/readme_scenes.py` models the gallery's parts and renders them on the GPU: the bench and
+the lampshade scene (1800 px), one part per filament, the close-ups and the look group in a
+user's material (1000 px). The tools, plant, table, wall and light around them are CC0 models
+from [Poly Haven](https://polyhaven.com); the script's header lists the folders `--props` must
+hold. `--shots parts --only TPU` re-renders just that tile. `tools/identity.py` then lays out
+`docs/images/` (needs numpy and Pillow):
 
 ```bash
-tools/check.sh run blender -b --factory-startup --python tools/readme_filaments.py
-python3 tools/readme_filaments.py out/filaments docs/images/filaments.jpg
+tools/check.sh run blender -b --factory-startup --python tools/readme_scenes.py -- \
+    --props ~/Downloads/polyhaven --samples 1024
+python3 tools/identity.py gallery out/scenes
 ```
+
+### Lettering and marks
+
+The project's pictures share one look, drawn by `tools/lettering.py`: titles and filament names
+are printed in the filament they name (or the default PLA blue), steps are counted in layers,
+and type too small to show its beads is plain, under a strip of filament. `identity.py site`
+writes the web page's wordmark, icon and step marks to `tools/site/`; `identity.py card` writes
+`docs/images/social_card.jpg`, the link preview of the web page and, uploaded under *Settings →
+Social preview*, of the repository.
 
 ## Rendering the export comparison
 
